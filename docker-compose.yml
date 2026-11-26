@@ -1,0 +1,52 @@
+# Desenvolvimento: API com PostgreSQL. Para produção (HTTPS, portas fechadas, backup) use docker-compose.prod.yml.
+# O esquema vem do repositório oasis-banco (clonado ao lado deste).
+#   git clone https://github.com/Antonio-avsp/oasis-banco ../oasis-banco
+#   cp .env.example .env   # defina JWT_SECRET, POSTGRES_PASSWORD e OASIS_ADMIN_PASSWORD
+#   docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: oasis
+      POSTGRES_USER: oasis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../oasis-banco/postgres/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../oasis-banco/postgres/02_views.sql:/docker-entrypoint-initdb.d/02_views.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oasis"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://oasis:${POSTGRES_PASSWORD}@db:5432/oasis
+      STORAGE_DIR: /srv/storage
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/srv/storage
+      - ./models:/srv/models
+    depends_on:
+      db:
+        condition: service_healthy
+
+  edge:
+    build: .
+    command: ["sh", "-c", "pip install --no-cache-dir httpx && uvicorn edge.gateway:app --host 0.0.0.0 --port 8081"]
+    environment:
+      OASIS_API_URL: http://api:8000
+    volumes:
+      - ./edge:/srv/edge
+    ports:
+      - "8081:8081"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
