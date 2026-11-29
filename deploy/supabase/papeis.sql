@@ -13,6 +13,13 @@ grant usage, create on schema public to oasis_api;
 
 create role oasis_backup login password 'TROQUE-PELA-SENHA-DO-BACKUP' connection limit 2;
 grant usage on schema public to oasis_backup;
+
+-- "alter default privileges for role oasis_api" exige que quem executa seja membro de oasis_api.
+-- No Supabase (PostgreSQL 16 ou mais novo), o papel postgres não é superusuário nem vira membro do
+-- papel que cria; sem esta linha, o script falha com "permission denied to change default privileges".
+-- A participação é retirada no fim do script: as regras padrão continuam valendo depois disso.
+grant oasis_api to postgres;
+
 -- Tabelas e sequências criadas pela API ficam legíveis pelo backup automaticamente:
 alter default privileges for role oasis_api in schema public grant select on tables to oasis_backup;
 alter default privileges for role oasis_api in schema public grant select on sequences to oasis_backup;
@@ -22,6 +29,8 @@ alter default privileges for role oasis_api in schema public grant select on seq
 alter default privileges for role oasis_api in schema public revoke all on tables from anon, authenticated;
 alter default privileges for role oasis_api in schema public revoke all on sequences from anon, authenticated;
 alter default privileges for role oasis_api in schema public revoke all on functions from anon, authenticated;
+
+revoke oasis_api from postgres;
 
 -- Depois da primeira inicialização da API (tabelas já criadas), rode também o bloco abaixo.
 -- Ele é idempotente e pode ser repetido a qualquer momento:
