@@ -20,7 +20,6 @@ Como a OASIS roda em produção: provedores, arquitetura, pipeline, segurança, 
 | Banco de dados (PostgreSQL) | **Supabase** Database, plano Free | PaaS (banco gerenciado, DBaaS) | Atualizações, disponibilidade, criptografia em repouso e pooler de conexões são do provedor. A equipe só cria tabelas e papéis. |
 | Fotos e miniaturas | **Supabase** Storage, API compatível com S3 | PaaS (armazenamento de objetos gerenciado) | Fotos não cabem no disco do Render grátis, que é apagado a cada reinício. Um bucket privado guarda os arquivos fora do servidor da API. |
 | Pipeline de CI/CD e backups | **GitHub Actions** | SaaS | Serviço pronto. A equipe só escreve os workflows em YAML. |
-| Monitor externo e alerta | **UptimeRobot** (plano Free) | SaaS | Consulta `/health` de fora a cada 5 min e avisa por e-mail se a API cair. |
 | Código e revisão | **GitHub** | SaaS | Repositórios, pull requests, segredos e ambientes. |
 
 Nenhum componente usa IaaS, ou seja, máquinas virtuais administradas pela equipe. A equipe é pequena, o projeto é acadêmico e a meta é custo zero. Com IaaS, a equipe teria de cuidar de atualizações do sistema, firewall, certificados e backups. Mesmo assim, o repositório tem uma alternativa IaaS pronta para um servidor próprio: [`docker-compose.prod.yml`](../docker-compose.prod.yml) com Caddy e HTTPS, descrita em [`docs/producao.md`](producao.md).
@@ -55,7 +54,6 @@ flowchart LR
   subgraph GitHub["GitHub · SaaS"]
     REPO["Repositórios"] --> GHA["GitHub Actions<br/>CI/CD e backup"]
   end
-  UP["UptimeRobot · SaaS"]
 
   NAV -- "HTTPS" --> FE
   NAV -- "HTTPS · JSON + JWT" --> API
@@ -66,7 +64,6 @@ flowchart LR
   GHA -- "vercel deploy --prebuilt" --> FE
   GHA -- "pg_dump (oasis_backup) e cópia das fotos" --> DB
   GHA --> ST
-  UP -- "GET /health a cada 5 min" --> API
 ```
 
 Fluxo de uma foto:
@@ -163,12 +160,11 @@ Para testar o backup, use **Actions → Backup → Run workflow**.
    - variável `OASIS_SITE_URL` (`https://<projeto>.vercel.app`).
 5. No Render, ajuste `CORS_ORIGINS` para a URL da Vercel. Alterar uma variável reinicia o serviço com o mesmo commit.
 
-### 5.5 Monitor e primeiro teste
+### 5.5 Primeiro teste
 
-1. No UptimeRobot, crie um monitor **HTTP(s)** em `https://<serviço>.onrender.com/health`, intervalo de 5 min, com alerta por e-mail. Esse acesso periódico também evita que o Render hiberne (15 min sem acesso) e conta como atividade no banco do Supabase, que pausa projetos parados por 7 dias.
-2. Faça um merge pequeno na `main` de cada repositório e acompanhe em **Actions**.
-3. Entre no sistema, cadastre um sensor e envie uma foto.
-4. Confira:
+1. Faça um merge pequeno na `main` de cada repositório e acompanhe em **Actions**.
+2. Entre no sistema, cadastre um sensor e envie uma foto.
+3. Confira:
    - em **Administração → Sistema**: "bucket de objetos (S3)";
    - em **Administração → Auditoria**: o seu IP público no login, e não um IP interno `10.x`.
 
@@ -232,7 +228,6 @@ Os segredos ficam só no painel do Render, na Vercel e nos ambientes do GitHub. 
 | --- | --- |
 | Saúde da API e do banco | `GET /health` responde `{"status":"ok","database":"ok","version":...,"commit":...}` ou **503** se o banco cair |
 | Health check do provedor | o Render consulta `/health` (`healthCheckPath`). Uma versão nova só substitui a antiga se responder 200 |
-| Alerta | UptimeRobot, a cada 5 min, com e-mail quando cai e quando volta |
 | Logs da API | Render → serviço → **Logs**: inicialização, detector carregado, bucket acessível, cada leitura gravada, erros com stack trace |
 | Logs do frontend | Vercel → projeto → **Deployments** (build) e **Logs** |
 | Logs do banco e do bucket | Supabase → **Logs & Analytics** (Postgres, Pooler, Storage) |
@@ -252,7 +247,7 @@ Limites do plano gratuito, medidos numa simulação com 0,1 CPU e 512 MB:
 | Espera máxima na fila | 60 s; depois disso a API responde 503 e o gateway reenvia |
 | Banco | 500 MB |
 | Fotos | 1 GB, cerca de 2.500 leituras |
-| Hibernação | o Render hiberna após 15 min sem acesso; o monitor evita isso dentro das 750 h grátis do mês |
+| Hibernação | o Render hiberna após 15 min sem acesso, e o primeiro acesso seguinte leva até cerca de 1 min (750 h grátis por mês) |
 
 Se o número de usuários e câmeras aumentar:
 - **Vertical:**
@@ -285,7 +280,6 @@ Custo de cada serviço nos dois cenários:
 | Render (API) | Workspace Hobby + instância Free: **US$ 0** (5 GB de banda inclusos) | Workspace Hobby + instância **Standard: US$ 25** (1 CPU e 2 GB, para analisar 3 ou 4 fotos ao mesmo tempo) + banda excedente de cerca de 13 GB × US$ 0,15 = **cerca de US$ 2** |
 | Supabase (banco e fotos) | Free: **US$ 0** | **Pro: US$ 25** (8 GB de banco, 100 GB de arquivos e backups diários; inclui US$ 10 de crédito de computação) |
 | GitHub Actions | **US$ 0** (repositório público) | **US$ 0** |
-| UptimeRobot | **US$ 0** | **US$ 0** |
 | **Total por mês** | **US$ 0** | **cerca de US$ 52** |
 
 Os valores vêm das páginas de preço e das calculadoras dos provedores, conferidas em 1º de dezembro de 2026: [Render](https://render.com/pricing), [Supabase](https://supabase.com/pricing) e [Vercel](https://vercel.com/pricing). O relatório traz as capturas de tela. No cenário atual, o limite que chega primeiro é o 1 GB de fotos do Supabase, em cerca de 3 meses.
