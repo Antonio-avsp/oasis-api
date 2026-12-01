@@ -1,33 +1,382 @@
-# OASIS — Backend, IoT e IA
+<div align="center">
+
+# OASIS · API, IoT e Inteligência Artificial
 
 **Observação Agroambiental Sensorizada, Inteligente e Sustentável**
 
-API, firmware e pipeline de visão computacional da OASIS, solução de IoT + IA para monitoramento e classificação de uvas do Projeto Integrador **“Inteligência de Dados no Vale do São Francisco”**.
+Monitoramento e classificação de uvas com câmeras IoT e visão computacional<br>
+Projeto Integrador **“Inteligência de Dados no Vale do São Francisco”**
+
+[![CI/CD](https://github.com/Antonio-avsp/oasis-api/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/Antonio-avsp/oasis-api/actions/workflows/ci-cd.yml)
+[![Backup](https://github.com/Antonio-avsp/oasis-api/actions/workflows/backup.yml/badge.svg)](https://github.com/Antonio-avsp/oasis-api/actions/workflows/backup.yml)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)
+![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-YOLO26-005CED?logo=onnx&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Render-2496ED?logo=docker&logoColor=white)
+
+[**Sistema publicado**](https://oasis-painel-lilac.vercel.app) ·
+[**Saúde da API**](https://oasis-api-apw0.onrender.com/health) ·
+[Painel (frontend)](https://github.com/Antonio-avsp/oasis-painel) ·
+[Banco de dados](https://github.com/Antonio-avsp/oasis-banco) ·
+[Documentação de IA](docs/yolo-embrapa.md)
+
+</div>
+
+---
+
+## Sobre o projeto
+
+Acompanhar os cachos de um vinhedo ainda depende de vistorias manuais: lentas, amostrais e difíceis de comparar ao longo do tempo. A **OASIS** instala câmeras nos talhões, recebe fotos também pelo celular do produtor e transforma cada imagem em uma **leitura classificada** — quantos cachos há, qual variedade aparece e se algo merece uma visita técnica.
+
+Este repositório reúne o **backend** da solução e tudo o que roda fora do navegador:
+
+- **API REST** (FastAPI) com autenticação, perfis, isolamento entre exportadoras e auditoria;
+- **Inteligência Artificial**: detector de cachos e classificador de variedades (YOLO26, exportados em ONNX) treinados com fotos reais da Embrapa;
+- **IoT**: firmware da ESP32-CAM, integração com ThingSpeak e gateway de borda com fila offline;
+- **Integrações** com a Embrapa AgroAPI (RespondeAgro e Agritec/Zarc);
+- **Infraestrutura em código**: Docker, Render, Supabase, CI/CD e backup criptografado no GitHub Actions.
+
+### Destaques
+
+| | |
+| --- | --- |
+| **0,830** de mAP50 | na localização de cachos, no conjunto de teste oficial do Embrapa WGISD |
+| **98,3%** de acerto | na variedade pela foto (57 de 58 fotos de teste) |
+| **75% → 1,4%** | de falsos alarmes da análise de cor após calibração com fotos reais |
+| **59 ms** por foto | de inferência em CPU, sem PyTorch na imagem de produção |
+| **185 testes** | automatizados, executados a cada push junto com build Docker e varredura de segredos |
+| **US$ 0/mês** | em produção, com todos os serviços em planos gratuitos |
+
+## Sumário
+
+- [Arquitetura](#arquitetura)
+- [Inteligência Artificial](#inteligência-artificial)
+- [Estrutura do repositório](#estrutura-do-repositório)
+- [Tecnologias](#tecnologias)
+- [Como executar](#como-executar)
+- [Configuração](#configuração)
+- [API](#api)
+- [Importação de dados](#importação-de-dados)
+- [Integrações externas](#integrações-externas)
+- [Nuvem e implantação](#nuvem-e-implantação)
+- [Segurança](#segurança)
+- [Testes e qualidade](#testes-e-qualidade)
+- [Documentação](#documentação)
+- [Limitações conhecidas](#limitações-conhecidas)
+- [Equipe](#equipe)
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+  subgraph Campo["Campo (device)"]
+    CAM["ESP32-CAM<br/>+ DHT22"]
+    TS["Sensores<br/>ThingSpeak"]
+  end
+  subgraph Borda["Borda (edge)"]
+    GW["Gateway<br/>brilho · nitidez · fila offline"]
+  end
+  subgraph Nuvem["Nuvem"]
+    API["API FastAPI<br/>+ YOLO (ONNX)"]
+    DB[("PostgreSQL<br/>Supabase")]
+    ST[("Fotos<br/>Supabase Storage")]
+  end
+  FE["Painel React<br/>Vercel"]
+  USR["Produtor / técnico"]
+  EMB["Embrapa AgroAPI"]
+
+  CAM -- "HTTP / MQTT" --> GW -- "HTTPS + token do dispositivo" --> API
+  USR -- HTTPS --> FE -- "HTTPS + JWT" --> API
+  API --> DB
+  API -- "S3 assinado" --> ST
+  API -- "REST" --> TS
+  API -- "OAuth2" --> EMB
+```
+
+| Repositório | Papel | Hospedagem |
+| --- | --- | --- |
+| **[oasis-api](https://github.com/Antonio-avsp/oasis-api)** (este) | API, IA, IoT, integrações e infraestrutura | Render (Docker) + Supabase |
+| [oasis-painel](https://github.com/Antonio-avsp/oasis-painel) | Aplicação web (React + TypeScript) | Vercel |
+| [oasis-banco](https://github.com/Antonio-avsp/oasis-banco) | Modelo de dados, scripts SQL, visões e consultas | PostgreSQL / MySQL |
+
+### Fluxo de uma foto
 
 ```
- DEVICE                  EDGE                           CLOUD
-┌──────────────┐ HTTP/  ┌──────────────────────┐ HTTPS ┌───────────────────────────────────────────┐
-│ ESP32 + Cam  │─MQTT──▶│ Gateway (edge/)      │──────▶│ API FastAPI (app/)                        │
-│ (+ DHT22)    │        │ brilho · nitidez ·   │       │ /ingest → análise → classificação → banco │──▶ Painel web
-│ iot/esp32-cam│        │ resize · fila offline│       │ /imports · /sensors · /readings · /stats  │    (oasis-painel)
-└──────────────┘        └──────────────────────┘       │ /iot/thingspeak · /embrapa/*              │
-                                                        └───────┬──────────────────┬────────────────┘
- Sensores do canal ──▶ ThingSpeak ◀──── API REST (leitura) ─────┘                  │
-                                    Embrapa AgroAPI ◀── OAuth2 · RespondeAgro · Agritec v2
-                                                          Banco de dados (oasis-banco)
+foto (câmera ou upload) ──▶ POST /api/v1/ingest
+   validação · remoção de EXIF/GPS · letterbox 640 px
+      ──▶ YOLO26n (cachos) ──▶ YOLO26n-cls (variedade, votação entre cachos)
+      ──▶ análise de cor dentro de cada cacho (limiares calibrados)
+      ──▶ qualidade → classificação (APROVADA · EM OBSERVAÇÃO · REVISÃO NECESSÁRIA)
+      ──▶ PostgreSQL + Storage ──▶ painel, dashboard, histórico e recomendações da Embrapa
 ```
 
-## Nuvem
+## Inteligência Artificial
 
-Sistema publicado em nuvem pública, com vários provedores (multicloud) e todos nos planos gratuitos. O detalhamento completo está em [`docs/nuvem.md`](docs/nuvem.md).
+Os modelos foram treinados com o **Embrapa WGISD** — 300 fotografias reais de campo com 4.430 cachos anotados manualmente — e rodam dentro da API com **ONNX Runtime**, em CPU.
 
-**1. URL do sistema publicado**
+| Modelo | Tarefa | Arquitetura | Resultado no teste |
+| --- | --- | --- | --- |
+| [`models/oasis-cachos.onnx`](models/oasis-cachos.json) | Localizar cachos de uva | YOLO26n (2,4 M parâmetros) | mAP50 **0,830** · precisão 78,6% · recall 73,9% |
+| [`models/oasis-variedades.onnx`](models/oasis-variedades.json) | Prever a variedade (5 do WGISD) | YOLO26n-cls | **98,3%** por foto · 93,7% por cacho |
+| Análise de cor (regra) | Manchas, mofo e bagas fora de cor | HSV dentro de cada cacho | falso alarme de **1,4%** em cachos sadios |
+
+Cada modelo vem com uma **ficha** (`.json`) com SHA-256, dados de treino, métricas e limitações. A API só carrega um modelo se o hash conferir e as classes forem compatíveis; para trocar de modelo basta publicar um novo par `.onnx` + `.json`, sem mudar código.
+
+| Detecções | Qualidade | Classificação |
+| --- | --- | --- |
+| Só cachos | Boa | **APROVADA** |
+| Anomalia leve (`maturacao_desigual`, `baga_irregular`, `mancha_leve`) | Atenção | **EM OBSERVAÇÃO** |
+| Anomalia grave (`podridao`, `baga_murcha`, `lesao`) | Necessita atenção | **REVISÃO NECESSÁRIA** |
+| Nenhum cacho identificado | Atenção | **EM OBSERVAÇÃO** (orienta revisar enquadramento e luz) |
+
+Pipeline completo de dados, treino, avaliação e exportação: [`ml/README.md`](ml/README.md) · Documentação técnica: [`docs/yolo-embrapa.md`](docs/yolo-embrapa.md).
+
+<details>
+<summary><b>Detalhes da análise de imagem</b></summary>
+
+O fluxo de `/ingest`: validação do arquivo (JPEG/PNG/WEBP, limite de tamanho, proteção contra imagens gigantes) → correção de orientação e **remoção de EXIF/GPS** → detector → classificação → gravação da imagem (máx. 1600 px) e da miniatura (360 px) → leitura com código `OA-00001`.
+
+`app/services/detector.py` tem três implementações:
+
+- **YOLO de cachos em ONNX** (`yolo`, padrão): localiza os cachos; o classificador de variedades analisa o recorte de cada cacho e a foto recebe a variedade por votação ponderada. A variedade oficial continua sendo a do talhão — a tela compara as duas. Dentro de cada cacho detectado (até 12), a análise de cor aponta manchas, mofo e bagas fora de cor, com limiares calibrados em cachos reais (`ml/reports/calibracao_cor.json`).
+- **Análise de cor** (`color`, contingência sem modelo): segmentação HSV na imagem inteira. Avaliada com as fotos do WGISD, **não localiza cachos** e aponta anomalias na maioria das fotos — por isso só é usada se o modelo não puder ser carregado.
+- **YOLO completo** (`.pt` com as 12 classes de `ml/dataset.yaml`): reservado ao modelo futuro, treinado com o dataset próprio do Vale.
+
+No modo `auto`, qualquer falha ao carregar o modelo volta para a análise de cor e fica registrada no log; no modo `yolo`, a API não inicia. A análise roda fora do laço de eventos, com limite de `OASIS_ANALYSIS_TIMEOUT_SECONDS` (504 se exceder); falhas do detector devolvem 503 sem gravar a leitura. Anomalias com confiança abaixo de 0,5 são ignoradas. `GET /api/v1/analysis/model` informa o modelo em uso, a ficha, o que cada parte da análise decide e as limitações.
+
+</details>
+
+## Estrutura do repositório
+
+```
+oasis-api/
+├── app/                      # API FastAPI
+│   ├── main.py               #   inicialização, CORS, cabeçalhos de segurança, erros em português
+│   ├── config.py             #   configurações (.env) e validação de produção
+│   ├── models.py             #   modelo relacional (SQLAlchemy) — espelha o oasis-banco
+│   ├── schemas.py            #   contrato JSON (camelCase), o mesmo tipado no frontend
+│   ├── rbac.py               #   matriz de permissões, isolamento por organização, auditoria
+│   ├── routers/              #   auth, users, organizations, sensors, ingest, readings,
+│   │                         #   stats, imports, system, integrations
+│   ├── services/             #   detector (YOLO/ONNX), classifier, storage (local/S3), imports,
+│   │                         #   thingspeak, embrapa, sanitize, sensors, audit, model_card
+│   ├── seed.py · cli.py      #   catálogo, primeiro administrador e comandos administrativos
+│   └── demo.py               #   dados de demonstração sob comando (identificados como tal)
+├── ml/                       # coleta (Embrapa WGISD), preparo, treino, avaliação, exportação ONNX
+│   └── reports/              #   relatórios versionados: métricas, matrizes, curvas, calibração
+├── models/                   # modelos publicados (.onnx) + fichas (.json)
+├── iot/
+│   ├── esp32-cam/            # firmware: captura, NTP, DHT22, HTTP multipart ou MQTT, deep sleep
+│   └── esp32-thingspeak/     # firmware dos sensores que publicam no ThingSpeak
+├── edge/                     # gateway de borda: qualidade da imagem, redimensionamento, fila offline
+├── deploy/                   # Caddy (HTTPS), backup/restauração e papéis do Supabase
+├── docs/                     # nuvem, produção, segurança e documentação de IA
+├── tests/                    # 185 testes (Pytest)
+├── .github/workflows/        # CI/CD (testes, Docker, gitleaks, deploy) e backup diário
+├── Dockerfile · docker-compose.yml · docker-compose.prod.yml · render.yaml
+└── requirements*.txt         # API · desenvolvimento · treinamento (ml)
+```
+
+## Tecnologias
+
+| Camada | Tecnologias |
+| --- | --- |
+| API | Python 3.11, FastAPI, Pydantic, SQLAlchemy 2, PyJWT, Uvicorn |
+| IA | Ultralytics YOLO26 (treino), PyTorch (treino), ONNX / ONNX Runtime (produção), NumPy, Pillow |
+| Dados | PostgreSQL (Supabase), MySQL/MariaDB e SQLite (desenvolvimento), armazenamento S3 |
+| IoT | ESP32-CAM (Arduino), DHT22, MQTT, ThingSpeak |
+| Integrações | Embrapa AgroAPI (OAuth2): RespondeAgro v1 e Agritec v2 |
+| Infraestrutura | Docker, Render, Supabase, Vercel, GitHub Actions, gitleaks, Caddy |
+| Qualidade | Pytest, `httpx.MockTransport` (integrações simuladas), CI a cada push |
+
+## Como executar
+
+### Ambiente local
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows (Git Bash): source .venv/Scripts/activate
+pip install -r requirements-dev.txt
+cp .env.example .env                 # defina JWT_SECRET (e, se quiser, OASIS_ADMIN_PASSWORD)
+python -m uvicorn app.main:app --reload
+```
+
+- API: http://localhost:8000 · documentação interativa (fora de produção): http://localhost:8000/docs
+- Frontend: no [oasis-painel](https://github.com/Antonio-avsp/oasis-painel), `npm run dev` já encaminha `/api` para `localhost:8000`.
+
+Na primeira execução a API cria as tabelas, o catálogo de variedades e o **administrador inicial** (`OASIS_ADMIN_EMAIL`). Se `OASIS_ADMIN_PASSWORD` estiver vazio, uma senha aleatória é exibida **uma única vez** no terminal — troque-a em *Minha conta*. Nenhum sensor ou leitura é criado automaticamente.
+
+### Com Docker e PostgreSQL
+
+```bash
+git clone https://github.com/Antonio-avsp/oasis-banco ../oasis-banco
+cp .env.example .env               # defina JWT_SECRET, POSTGRES_PASSWORD e OASIS_ADMIN_PASSWORD
+docker compose up --build          # API :8000 · edge :8081 · Postgres 127.0.0.1:5432
+```
+
+### Servidor próprio com HTTPS
+
+```bash
+cp .env.example .env    # OASIS_DOMAIN, JWT_SECRET, POSTGRES_PASSWORD, OASIS_ADMIN_PASSWORD e CORS_ORIGINS
+docker compose -f docker-compose.prod.yml up -d --build   # Caddy :80/:443 → API → PostgreSQL
+deploy/backup.sh                                          # banco + fotos (agende no cron)
+```
+
+Só o Caddy publica portas; ele emite e renova o certificado e aplica HSTS. Passo a passo em [`docs/producao.md`](docs/producao.md).
+
+### Enviando uma foto pelo terminal
+
+```bash
+# código e token exibidos ao cadastrar o sensor no painel
+curl -X POST http://localhost:8000/api/v1/ingest \
+  -H "X-Device-Token: $TOKEN_DO_SENSOR" \
+  -F sensor_id=S-001 -F image=@uva.jpg
+```
+
+### Comandos administrativos
+
+```bash
+python -m app.cli create-user --name "Maria Lima" --email maria@empresa.com --role gestor
+python -m app.cli reset-password --email maria@empresa.com
+python -m app.cli check-config        # valida as configurações de produção
+python -m app.cli check-integrations  # consulta ThingSpeak e Embrapa de verdade
+python -m app.cli seed-demo --days 30 # dados SINTÉTICOS (sensores DEMO-01..03, origem "demonstracao")
+python -m app.cli clear-demo          # remove os dados de demonstração
+python -m app.cli export-dataset      # fotos de campo + pré-anotações para Label Studio/CVAT
+python -m app.cli baixar-fotos        # cópia local das fotos (disco ou bucket S3)
+```
+
+Os dados de demonstração existem apenas para apresentar a interface sem hardware: não têm coordenadas nem imagens, aparecem como “Demonstração” no painel e não entram nos números da página pública.
+
+## Configuração
+
+Todas as configurações vêm de variáveis de ambiente (ou do `.env`). O modelo sem valores reais está em [`.env.example`](.env.example). Em `ENVIRONMENT=production` a API se recusa a iniciar com configuração insegura.
+
+<details>
+<summary><b>Variáveis de ambiente</b></summary>
+
+| Variável | Padrão | Descrição |
+| --- | --- | --- |
+| `ENVIRONMENT` | `development` | Em `production`, a API não sobe com configuração insegura e desativa `/docs` |
+| `DATABASE_URL` | `sqlite:///./oasis.db` | Banco (SQLite, PostgreSQL ou MySQL) |
+| `JWT_SECRET` | valor de desenvolvimento | Segredo dos tokens (≥ 32 caracteres em produção) |
+| `JWT_EXPIRES_MINUTES` | `480` | Validade da sessão |
+| `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCK_MINUTES` | `5` / `15` | Bloqueio após tentativas de login falhas |
+| `OASIS_ADMIN_EMAIL` / `_NAME` / `_PASSWORD` | `admin@oasis.agr.br` / … / vazio | Administrador inicial (só usado se não houver nenhum administrador) |
+| `OASIS_DETECTOR` | `auto` | `auto` (YOLO se o modelo existir, senão cor), `color` ou `yolo` |
+| `OASIS_MODEL_PATH` | `models/oasis-cachos.onnx` | Modelo ONNX + ficha `.json` (ou pesos Ultralytics `.pt`) |
+| `OASIS_MODEL_CONFIDENCE` | vazio | Confiança mínima; vazio = limiar da ficha (escolhido na validação) |
+| `OASIS_VARIETY_MODEL_PATH` | `models/oasis-variedades.onnx` | Classificador de variedades; vazio = sem previsão de variedade |
+| `OASIS_ANALYSIS_TIMEOUT_SECONDS` | `30` | Tempo máximo da análise de uma imagem |
+| `OASIS_MAX_CONCURRENT_ANALYSES` | `2` | Análises simultâneas; as demais esperam (`1` em instâncias de 512 MB) |
+| `OASIS_TIMEZONE` | `America/Recife` | Fuso dos filtros e gráficos por dia/hora |
+| `OASIS_FARM_NAME` | vazio | Nome da propriedade exibido no painel |
+| `STORAGE_BACKEND` | `local` | `local` (`STORAGE_DIR`) ou `s3` (Supabase Storage, R2, B2, MinIO, AWS) |
+| `STORAGE_DIR` | `storage` | Pasta das imagens e miniaturas (backend `local`) |
+| `S3_ENDPOINT_URL` / `S3_REGION` / `S3_BUCKET` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | vazios | Bucket das fotos (backend `s3`) |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `10` / `20` | Conexões com o banco (`3` / `2` no pooler gratuito do Supabase) |
+| `CORS_ORIGINS` | `http://localhost:5173,…` | Origens do frontend |
+| `CLIENT_IP_HEADER` | vazio | Cabeçalho com o IP real do visitante (Render: `true-client-ip,cf-connecting-ip`) |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Proxies confiáveis para `X-Forwarded-For`/`-Proto` |
+| `OASIS_DOMAIN` | vazio | Domínio usado pelo Caddy no `docker-compose.prod.yml` |
+| `MAX_UPLOAD_MB` / `MAX_IMPORT_MB` / `MAX_IMPORT_ROWS` | `8` / `10` / `20000` | Limites de envio |
+| `SENSOR_OFFLINE_FACTOR` | `3` | Offline após N × intervalo de captura sem comunicação |
+| `PUBLIC_READ` | `false` | Leitura sem login (proibido em produção) |
+| `THINGSPEAK_CHANNEL_ID` / `THINGSPEAK_READ_API_KEY` | vazios | Canal do ThingSpeak (a chave só para canal privado) |
+| `THINGSPEAK_CACHE_SECONDS` / `THINGSPEAK_REFRESH_SECONDS` | `15` / `60` | Cache no servidor e atualização do painel |
+| `THINGSPEAK_FIELD_UNITS` | vazio | Unidades dos campos (`field1=°C,field2=%`) |
+| `THINGSPEAK_API_URL` / `THINGSPEAK_TIMEOUT_SECONDS` | `https://api.thingspeak.com` / `10` | Endereço e tempo limite |
+| `EMBRAPA_CONSUMER_KEY` / `EMBRAPA_CONSUMER_SECRET` | vazios | Credenciais da aplicação na AgroAPI |
+| `EMBRAPA_CACHE_HOURS` / `EMBRAPA_AGRITEC_CACHE_HOURS` | `24` / `168` | Cache do RespondeAgro e do Agritec |
+| `EMBRAPA_BOOK_ID` | `uva` | Livro da Coleção 500 Perguntas 500 Respostas |
+| `EMBRAPA_RATE_LIMIT_PER_MINUTE` | `30` | Consultas públicas à Embrapa por IP e por minuto |
+| `EMBRAPA_API_URL` / `EMBRAPA_TIMEOUT_SECONDS` | `https://api.cnptia.embrapa.br` / `15` | Endereço e tempo limite |
+
+</details>
+
+## API
+
+Base: `/api/v1`. O JSON é em **camelCase**, erros sempre trazem `detail` em português e as caixas de detecção seguem o padrão YOLO normalizado (`x, y, largura, altura`, entre 0 e 1).
+
+<details>
+<summary><b>Endpoints</b></summary>
+
+| Método | Rota | Acesso | Descrição |
+| --- | --- | --- | --- |
+| POST | `/auth/login` | público | Login (bloqueio após tentativas falhas) → `accessToken`, `expiresIn`, `user` |
+| GET | `/auth/me` | autenticado | Usuário atual e permissões |
+| POST | `/auth/password` | autenticado | Troca da própria senha |
+| GET · POST · PATCH | `/users` · `/users/{id}` | admin | Usuários: criar, alterar perfil, desativar, redefinir senha |
+| GET | `/sensors` · `/sensors/{id}` | autenticado | Sensores com status calculado, nº de análises e última leitura |
+| POST · PATCH | `/sensors` · `/sensors/{id}` | admin, gestor | Cadastro e edição (o token do dispositivo é exibido uma vez) |
+| DELETE | `/sensors/{id}` | admin, gestor | Exclui sensor **sem análises**; com análises responde 409 e orienta desativar |
+| POST | `/sensors/{id}/token` | admin, gestor | Gera novo token e invalida o anterior |
+| POST | `/sensors/{id}/heartbeat` | dispositivo | Bateria, sinal, firmware, temperatura e umidade |
+| POST · GET | `/sensors/{id}/environment` | dispositivo/usuário · autenticado | Medições ambientais |
+| GET | `/sensors/{id}/telemetry` | autenticado | Histórico de bateria e sinal |
+| POST | `/ingest` | dispositivo (`X-Device-Token`) ou usuário | Recebe a imagem, analisa, classifica e grava |
+| GET | `/readings` | autenticado | Histórico paginado com filtros (`days`, `dateFrom`, `dateTo`, `sensorId`, `varietyId`, `quality`, `classification`, `maturation`, `block`, `source`, `q`) |
+| GET | `/readings/export` | autenticado | CSV com os mesmos filtros |
+| GET · DELETE | `/readings/{codigo}` | autenticado · admin, gestor | Detalhe / exclusão |
+| GET | `/readings/{codigo}/image[?size=thumb]` | autenticado | Imagem processada ou miniatura |
+| GET | `/readings/{codigo}/embrapa` | leitura (limitado por IP) | Anomalias da leitura cruzadas com o livro de uva do RespondeAgro |
+| GET | `/stats/summary` · `/stats/by-day` · `/stats/by-hour` | autenticado | Indicadores e séries (período atual × anterior) |
+| GET | `/stats/breakdown?by=` · `/stats/environment` | autenticado | Totais por dimensão · médias ambientais diárias |
+| POST | `/imports/preview` · `/imports` | admin, gestor | Valida o arquivo sem gravar · grava em uma transação |
+| GET | `/imports` · `/imports/{id}` · `/imports/templates/{tipo}` | admin, gestor | Histórico e modelos CSV |
+| GET | `/varieties` · `/public/overview` · `/public/integrations` | público | Catálogo, números agregados e situação das integrações |
+| GET | `/system/status` · `/audit` | admin | Estado do sistema e trilha de auditoria |
+| GET | `/analysis/model` | autenticado | Modelo em uso, ficha, classes, limites e limitações |
+| GET | `/iot/thingspeak?period=recent\|24h\|7d\|30d` | autenticado | Canal do ThingSpeak: campos, últimos valores e série |
+| GET | `/embrapa/questions` · `/embrapa/questions/{id}` · `/embrapa/books` | público (limitado por IP) | RespondeAgro |
+| GET | `/embrapa/zarc/cultures` · `/embrapa/zarc` · `/embrapa/municipalities` | público (limitado por IP) | Zarc (Agritec v2) para o Submédio São Francisco |
+| GET | `/health` | público | Estado da API, do banco e commit no ar (503 se o banco cair) |
+
+</details>
+
+## Importação de dados
+
+Formatos **CSV** (`;`, `,` ou tabulação; UTF-8 ou Latin-1), **Excel .xlsx** e **JSON**, para três tipos: `readings` (leituras históricas), `sensors` (cadastro) e `environment` (medições). Cabeçalhos em português são reconhecidos (`data_hora`, `qualidade`, `variedade`, `temperatura`…), assim como datas em `dd/mm/aaaa hh:mm` ou ISO e números com vírgula decimal.
+
+Cada linha é validada (sensor e variedade cadastrados, datas não futuras, faixas numéricas, coerência qualidade × classificação); duplicados no arquivo e no banco são identificados e podem ser ignorados ou atualizados. A gravação ocorre em uma transação e fica registrada em `import_jobs` (com os erros por linha) e na auditoria. Campos opcionais ausentes recebem valores explícitos, nunca estimados.
+
+## Integrações externas
+
+Todas passam pela API: o navegador nunca recebe chaves. Sem credenciais, o painel informa o que falta — nada é simulado.
+
+<details>
+<summary><b>ThingSpeak (monitoramento IoT)</b></summary>
+
+- `GET /api/v1/iot/thingspeak` consulta `channels/{THINGSPEAK_CHANNEL_ID}/feeds.json` ([documentação](https://www.mathworks.com/help/thingspeak/readdata.html)). Canal público precisa só do ID; canal privado, também da Read API Key.
+- Períodos: `recent` (últimos N registros) e `24h`/`7d`/`30d` com `timescale`. Localização por `lat`/`long`, campos `Latitude`/`Longitude` ou posição fixa do canal.
+- Campos `field1`…`field8` com os nomes do canal; unidades via `THINGSPEAK_FIELD_UNITS`. Cache mínimo de 15 s; os valores não são gravados no banco.
+- Falhas tratadas (acesso negado, canal inexistente, limite, tempo esgotado, JSON inválido); se houver resposta válida de até 1 h, ela é devolvida com `stale: true`.
+
+</details>
+
+<details>
+<summary><b>Embrapa AgroAPI (RespondeAgro e Agritec)</b></summary>
+
+- **Autenticação:** OAuth2 *client credentials* em `https://api.cnptia.embrapa.br/token`; token de 3.600 s guardado em memória e renovado sozinho.
+- **RespondeAgro v1:** busca na Coleção 500 Perguntas 500 Respostas (livro `uva` ou toda a coleção) e detalhe por ID. HTML sanitizado por lista de permissões.
+- **Agritec v2:** culturas de uva e janelas de plantio do Zarc para municípios do Submédio São Francisco.
+- **Detecção → recomendação:** cada anomalia apontada numa leitura vira uma busca no livro de uva; as respostas aparecem como recomendações na página da leitura.
+- **Limites:** cache de 24 h (RespondeAgro) e 7 dias (Agritec), 30 consultas públicas por minuto por IP e reaproveitamento da última resposta se a AgroAPI falhar.
+
+</details>
+
+## Nuvem e implantação
+
+Sistema publicado em nuvem pública, com vários provedores (multicloud), todos em planos gratuitos. Detalhamento completo em [`docs/nuvem.md`](docs/nuvem.md).
+
+**1. Sistema publicado**
 
 | O quê | Endereço |
 | --- | --- |
-| Sistema | _(URL da Vercel: variável `OASIS_SITE_URL` do repositório oasis-painel)_ |
-| API | _(URL do Render: variável `OASIS_API_URL`)_ |
-| Saúde | `<API>/health` |
+| Sistema (painel) | https://oasis-painel-lilac.vercel.app |
+| API | https://oasis-api-apw0.onrender.com |
+| Saúde | https://oasis-api-apw0.onrender.com/health |
 
 **2. Provedores, serviços e modelo de serviço**
 
@@ -40,9 +389,7 @@ Sistema publicado em nuvem pública, com vários provedores (multicloud) e todos
 | CI/CD e backups | GitHub Actions | SaaS |
 | Monitor e alerta | UptimeRobot | SaaS |
 
-A justificativa de cada escolha e do modelo de implantação está em [`docs/nuvem.md`, seção 2](docs/nuvem.md#2-provedores-serviços-e-modelo-de-serviço).
-
-**3. Diagrama da arquitetura**
+**3. Diagrama da implantação**
 
 ```mermaid
 flowchart LR
@@ -58,275 +405,66 @@ flowchart LR
   UP["UptimeRobot"] -- "/health" --> API
 ```
 
-**4. Pipeline:** [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml). Cada push e pull request roda três jobs: instalação e testes (`pytest`), build da imagem Docker com teste do `/health` e varredura de segredos (gitleaks em todo o histórico). Na `main`, se tudo passar, o pipeline dispara o deploy no Render e espera o `/health` mostrar o commit novo. As execuções ficam na aba **Actions**. O backup diário fica em [`.github/workflows/backup.yml`](.github/workflows/backup.yml). A infraestrutura está em código: [`render.yaml`](render.yaml), `vercel.json` (frontend), [`Dockerfile`](Dockerfile) e [`deploy/supabase/papeis.sql`](deploy/supabase/papeis.sql).
+**4. Pipeline:** [`ci-cd.yml`](.github/workflows/ci-cd.yml) roda, a cada push e pull request, instalação e testes (Pytest), build da imagem Docker com teste do `/health` e varredura de segredos (gitleaks em todo o histórico). Na `main`, se tudo passar, dispara o deploy no Render e espera o `/health` mostrar o commit novo. O backup diário (banco todo dia; fotos aos domingos), criptografado com AES-256, está em [`backup.yml`](.github/workflows/backup.yml). Infraestrutura em código: [`render.yaml`](render.yaml), [`Dockerfile`](Dockerfile) e [`deploy/supabase/papeis.sql`](deploy/supabase/papeis.sql).
 
-**5. Deploy do zero:** a ordem é Supabase, Render (Blueprint pelo `render.yaml`), ambientes e segredos do GitHub, Vercel e monitor. O passo a passo está em [`docs/nuvem.md`, seção 5](docs/nuvem.md#5-deploy-do-zero).
+**5. Deploy do zero:** Supabase → Render → ambientes e segredos do GitHub → Vercel → monitor. Passo a passo em [`docs/nuvem.md`, seção 5](docs/nuvem.md#5-deploy-do-zero).
 
-**6. Variáveis de ambiente:** os modelos sem valores reais estão em [`.env.example`](.env.example). A diferença entre desenvolvimento e produção está em [`docs/nuvem.md`, seção 6](docs/nuvem.md#6-variáveis-de-ambiente). Os segredos de produção ficam só no Render e nos ambientes `producao` e `backup` do GitHub:
-- Render: `DATABASE_URL`, `S3_*`, `OASIS_ADMIN_*`, `CORS_ORIGINS`;
-- GitHub: `RENDER_DEPLOY_HOOK_URL`, `OASIS_BACKUP_*`.
+**6. Variáveis e segredos:** os segredos de produção ficam só no Render (`DATABASE_URL`, `S3_*`, `OASIS_ADMIN_*`, `CORS_ORIGINS`) e nos ambientes `producao` e `backup` do GitHub (`RENDER_DEPLOY_HOOK_URL`, `OASIS_BACKUP_*`). Diferenças entre desenvolvimento e produção: [`docs/nuvem.md`, seção 6](docs/nuvem.md#6-variáveis-de-ambiente).
 
-**7. Logs e saúde:**
-- `GET /health` responde o estado da API, do banco e o commit no ar, ou 503 se o banco cair;
-- o Render usa o `/health` como health check, e o UptimeRobot alerta por e-mail;
-- logs: Render → Logs (API), Vercel → Logs (site), Supabase → Logs & Analytics (banco e bucket), GitHub → Actions (pipeline e backups).
+**7. Logs e saúde:** `GET /health` informa API, banco e commit no ar (503 se o banco cair); o Render usa esse endpoint como health check e o UptimeRobot alerta por e-mail. Logs: Render (API), Vercel (site), Supabase (banco e bucket) e GitHub Actions (pipeline e backups).
 
-**8. Custos por mês:** **US$ 0** no uso atual (3 câmeras e 5 usuários, tudo nos planos gratuitos). Com 10× mais usuários, **cerca de US$ 52**: Render Standard US$ 25 mais cerca de US$ 2 de banda excedente, e Supabase Pro US$ 25; Vercel e GitHub continuam gratuitos. As premissas estão em [`docs/nuvem.md`, seção 11](docs/nuvem.md#11-custos).
-
-## Estrutura
-
-| Pasta | Camada | Conteúdo |
-| --- | --- | --- |
-| `iot/esp32-cam/` | Device | Firmware Arduino: captura, NTP, DHT22 opcional, HTTP multipart ou MQTT, deep sleep |
-| `edge/` | Edge | Gateway que avalia a qualidade da imagem, redimensiona, encaminha e mantém fila offline |
-| `app/` | Cloud | API FastAPI (detalhes abaixo) |
-| `ml/` | IA | Coleta (Embrapa WGISD), preparo do dataset, treino YOLO26, avaliação, exportação ONNX e fluxo de anotação |
-| `models/` | IA | Modelo publicado: `oasis-cachos.onnx` + ficha `oasis-cachos.json` (dados, métricas e limitações) |
-| `docs/yolo-embrapa.md` | IA | Documentação da integração: fontes da Embrapa, dataset, treinamento, métricas e inferência |
-| `render.yaml` · `.github/workflows/` | Nuvem | Infraestrutura da API no Render, pipeline de CI/CD e backup; guia em [`docs/nuvem.md`](docs/nuvem.md) |
-| `deploy/` · `docker-compose.prod.yml` | Produção | Caddy (HTTPS automático), backup e restauração; guia em [`docs/producao.md`](docs/producao.md) |
-| `tests/` | Qualidade | Testes Pytest cobrindo API, segurança (RBAC, isolamento, senhas, criptografia e segredos), importação, análise de imagem, modelo ONNX, pipeline de dados, edge e integrações (com respostas simuladas) |
-
-Dentro de `app/`:
-
-| Arquivo | Responsabilidade |
-| --- | --- |
-| `main.py` | Inicialização, CORS, cabeçalhos de segurança, GZip, tratamento de erros e mensagens de validação em português |
-| `config.py` | Configurações via variáveis de ambiente / `.env` e validação para produção |
-| `models.py` | Modelo relacional (SQLAlchemy) — espelha os scripts do repositório oasis-banco |
-| `schemas.py` | Contrato JSON (camelCase), o mesmo tipado no frontend |
-| `rbac.py` | Matriz de permissões (perfil × recurso × ação), verificação em cada rota, isolamento por organização e auditoria de acessos negados |
-| `routers/` | `auth`, `users`, `organizations`, `sensors`, `ingest`, `readings`, `stats`, `imports`, `system`, `integrations` |
-| `services/detector.py` | YOLO em ONNX (modelo de cachos publicado) com análise de cor dentro de cada cacho; análise de cor sozinha sem modelo |
-| `services/model_card.py` | Ficha do modelo: validação do par `.onnx` + `.json` (SHA-256, tarefa e classes) |
-| `annotation_export.py` | Exportação das fotos da OASIS com pré-anotações para Label Studio/CVAT (dataset próprio) |
-| `services/thingspeak.py` | Leitura do canal do ThingSpeak (REST), conversão dos campos, cache e falhas |
-| `services/embrapa.py` | AgroAPI da Embrapa: OAuth2, RespondeAgro v1 e Agritec v2 (Zarc), cache e falhas |
-| `services/sanitize.py` | Sanitização por lista de permissões do HTML das respostas do RespondeAgro |
-| `services/external.py` | Erro padronizado, cache com expiração e limite de requisições das integrações |
-| `services/classifier.py` | Regras que transformam detecções em qualidade, maturação e classificação |
-| `services/imports.py` | Leitura e validação de CSV / Excel / JSON |
-| `services/sensors.py` | Status calculado dos sensores (online, atenção, offline, inativo) |
-| `seed.py` · `cli.py` · `demo.py` · `demo_seguranca.py` | Catálogo, organização padrão e primeiro administrador · comandos administrativos · dados de demonstração sob comando · cenário da demonstração do controle de acesso (duas exportadoras) |
-
-## Executando
-
-```bash
-python -m venv .venv
-source .venv/bin/activate            # Windows (Git Bash): source .venv/Scripts/activate
-pip install -r requirements-dev.txt
-cp .env.example .env                 # defina JWT_SECRET (e, se quiser, OASIS_ADMIN_PASSWORD)
-                                     # integrações: THINGSPEAK_* e EMBRAPA_* (opcionais; ver seções abaixo)
-python -m uvicorn app.main:app --reload
-python -m app.cli check-integrations # confere ThingSpeak e Embrapa com chamadas reais
-```
-
-Na primeira execução a API cria as tabelas, o catálogo de variedades e o **administrador inicial** (`OASIS_ADMIN_EMAIL`). Se `OASIS_ADMIN_PASSWORD` estiver vazio, uma senha aleatória é exibida **uma única vez** no terminal — troque-a em *Minha conta*. Nenhum sensor ou leitura é criado automaticamente.
-
-- Documentação interativa (fora de produção): http://localhost:8000/docs
-- Frontend: no repositório `oasis-painel`, `npm run dev` já encaminha `/api` para `http://localhost:8000`.
-
-### Comandos administrativos
-
-```bash
-python -m app.cli create-user --name "Maria Lima" --email maria@empresa.com --role gestor
-python -m app.cli reset-password --email maria@empresa.com
-python -m app.cli check-config        # valida as configurações de produção
-python -m app.cli check-integrations  # consulta ThingSpeak e Embrapa de verdade e lista campos, livro e culturas
-python -m app.cli seed-demo --days 30 # dados SINTÉTICOS (sensores DEMO-01..03, origem "demonstracao")
-python -m app.cli clear-demo          # remove todos os dados de demonstração
-python -m app.cli export-dataset      # fotos de campo + pré-anotações para revisão no Label Studio/CVAT
-```
-
-Os dados de demonstração existem apenas para apresentar a interface sem hardware: não têm coordenadas nem imagens, ficam marcados como “Demonstração” no painel e não entram nos números da página pública.
-
-### Com PostgreSQL (Docker)
-
-```bash
-git clone https://github.com/Antonio-avsp/oasis-banco ../oasis-banco
-cp .env.example .env               # defina JWT_SECRET, POSTGRES_PASSWORD e OASIS_ADMIN_PASSWORD
-docker compose up --build          # API :8000 · edge :8081 · Postgres 127.0.0.1:5432
-```
-
-### Produção (HTTPS)
-
-```bash
-cp .env.example .env    # OASIS_DOMAIN, JWT_SECRET, POSTGRES_PASSWORD, OASIS_ADMIN_PASSWORD e CORS_ORIGINS
-docker compose -f docker-compose.prod.yml up -d --build   # Caddy :80/:443 → API → PostgreSQL (rede interna)
-deploy/backup.sh                                          # banco + fotos (agende no cron)
-```
-
-Só o Caddy publica portas. Ele emite e renova o certificado HTTPS e aplica HSTS. Os containers reiniciam sozinhos, e `GET /health` responde 503 quando o banco cai. O passo a passo completo (DNS, Vercel, gateway de edge, backup, atualização e monitoramento) está em [`docs/producao.md`](docs/producao.md).
-
-MySQL/MariaDB: `DATABASE_URL=mysql+pymysql://oasis:SENHA@localhost:3306/oasis` (esquema em `oasis-banco/mysql`).
-
-## Variáveis de ambiente
-
-| Variável | Padrão | Descrição |
-| --- | --- | --- |
-| `ENVIRONMENT` | `development` | Em `production`, a API não sobe com configuração insegura e desativa `/docs` |
-| `OASIS_DOMAIN` | vazio | Domínio da API usado pelo Caddy no `docker-compose.prod.yml` (certificado HTTPS automático) |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | IPs de proxies confiáveis para `X-Forwarded-For`/`-Proto` (lido pelo uvicorn; o compose de produção já define) |
-| `DATABASE_URL` | `sqlite:///./oasis.db` | Banco (SQLite, PostgreSQL ou MySQL) |
-| `JWT_SECRET` | valor de desenvolvimento | Segredo dos tokens (≥ 32 caracteres em produção) |
-| `JWT_EXPIRES_MINUTES` | `480` | Validade da sessão |
-| `LOGIN_MAX_ATTEMPTS` / `LOGIN_LOCK_MINUTES` | `5` / `15` | Bloqueio após tentativas de login falhas |
-| `OASIS_ADMIN_EMAIL` / `_NAME` / `_PASSWORD` | `admin@oasis.agr.br` / … / vazio | Administrador inicial |
-| `OASIS_DETECTOR` | `auto` | `auto` (YOLO se o modelo existir, senão cor), `color` ou `yolo` |
-| `OASIS_MODEL_PATH` | `models/oasis-cachos.onnx` | Modelo ONNX + ficha `.json` (ou pesos Ultralytics `.pt`). Um `.env` antigo com `models/oasis-grapes.pt` usa o modelo publicado |
-| `OASIS_MODEL_CONFIDENCE` | vazio | Confiança mínima das detecções; vazio = limiar recomendado na ficha (escolhido na validação) |
-| `OASIS_VARIETY_MODEL_PATH` | `models/oasis-variedades.onnx` | Classificador YOLO de variedades pela foto (+ ficha `.json`); vazio = sem previsão de variedade |
-| `OASIS_TIMEZONE` | `America/Recife` | Fuso usado nos filtros e gráficos por dia/hora |
-| `OASIS_FARM_NAME` | vazio | Nome da propriedade exibido no painel |
-| `STORAGE_BACKEND` | `local` | Onde ficam as fotos: `local` (`STORAGE_DIR`) ou `s3` (Supabase Storage, R2, B2, MinIO, AWS) |
-| `STORAGE_DIR` | `storage` | Pasta das imagens e miniaturas (backend `local`) |
-| `S3_ENDPOINT_URL` / `S3_REGION` / `S3_BUCKET` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | vazios | Bucket das fotos (backend `s3`) |
-| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `10` / `20` | Conexões mantidas com o banco (`3` / `2` no pooler gratuito do Supabase) |
-| `OASIS_MAX_CONCURRENT_ANALYSES` | `2` | Análises de imagem ao mesmo tempo; as demais esperam na fila (`1` em instâncias de 512 MB) |
-| `CLIENT_IP_HEADER` | vazio | Cabeçalho com o IP real do visitante definido pelo proxy (Render: `true-client-ip,cf-connecting-ip`) |
-| `MAX_UPLOAD_MB` / `MAX_IMPORT_MB` / `MAX_IMPORT_ROWS` | `8` / `10` / `20000` | Limites de envio |
-| `SENSOR_OFFLINE_FACTOR` | `3` | Offline após N × intervalo de captura sem comunicação |
-| `PUBLIC_READ` | `false` | Leitura sem login (proibido em produção) |
-| `CORS_ORIGINS` | `http://localhost:5173,…` | Origens do frontend |
-| `OASIS_ANALYSIS_TIMEOUT_SECONDS` | `30` | Tempo máximo da análise de uma imagem |
-| `THINGSPEAK_CHANNEL_ID` | vazio | ID do canal (vazio = monitoramento não configurado) |
-| `THINGSPEAK_READ_API_KEY` | vazio | Read API Key, só para canal privado |
-| `THINGSPEAK_CACHE_SECONDS` / `THINGSPEAK_REFRESH_SECONDS` | `15` / `60` | Cache no servidor e atualização automática do painel (mín. 15 s) |
-| `THINGSPEAK_FIELD_UNITS` | vazio | Unidades informadas pelo responsável (`field1=°C,field2=%`) |
-| `THINGSPEAK_API_URL` / `THINGSPEAK_TIMEOUT_SECONDS` | `https://api.thingspeak.com` / `10` | Endereço e tempo limite |
-| `EMBRAPA_CONSUMER_KEY` / `EMBRAPA_CONSUMER_SECRET` | vazio | Credenciais da aplicação na loja da AgroAPI |
-| `EMBRAPA_CACHE_HOURS` / `EMBRAPA_AGRITEC_CACHE_HOURS` | `24` / `168` | Cache do RespondeAgro e do Agritec |
-| `EMBRAPA_BOOK_ID` | `uva` | Livro da Coleção 500 Perguntas 500 Respostas usado na aba Uvas |
-| `EMBRAPA_RATE_LIMIT_PER_MINUTE` | `30` | Consultas públicas à Embrapa por IP e por minuto |
-| `EMBRAPA_API_URL` / `EMBRAPA_TIMEOUT_SECONDS` | `https://api.cnptia.embrapa.br` / `15` | Endereço e tempo limite |
-
-## Endpoints (`/api/v1`)
-
-| Método | Rota | Acesso | Descrição |
-| --- | --- | --- | --- |
-| POST | `/auth/login` | público | Login (bloqueio após tentativas falhas) → `accessToken`, `expiresIn`, `user` |
-| GET | `/auth/me` | autenticado | Usuário atual |
-| POST | `/auth/password` | autenticado | Troca da própria senha |
-| GET · POST · PATCH | `/users` · `/users/{id}` | admin | Usuários: criar, alterar perfil, desativar, redefinir senha |
-| GET | `/sensors` · `/sensors/{id}` | autenticado | Sensores com status calculado, nº de análises e última leitura |
-| POST · PATCH | `/sensors` · `/sensors/{id}` | admin | Cadastro e edição (o token do dispositivo é exibido uma vez) |
-| DELETE | `/sensors/{id}` | admin | Exclui um sensor **sem análises** (medições ambientais e telemetria saem junto); com análises responde 409 e orienta a desativar, para preservar o histórico |
-| POST | `/sensors/{id}/token` | admin | Gera novo token e invalida o anterior |
-| POST | `/sensors/{id}/heartbeat` | dispositivo | Bateria, sinal, firmware, temperatura e umidade |
-| POST · GET | `/sensors/{id}/environment` | dispositivo/usuário · autenticado | Medições ambientais |
-| GET | `/sensors/{id}/telemetry` | autenticado | Histórico de bateria e sinal |
-| POST | `/ingest` | dispositivo (`X-Device-Token`) ou usuário | Recebe a imagem, analisa, classifica e grava |
-| GET | `/readings` | autenticado | Histórico paginado (`page`, `pageSize`, `sort`) com filtros `days`, `dateFrom`, `dateTo`, `sensorId`, `varietyId`, `quality` (lista), `classification`, `maturation`, `block`, `source`, `q` |
-| GET | `/readings/export` | autenticado | CSV com os mesmos filtros |
-| GET · DELETE | `/readings/{codigo}` | autenticado · admin | Detalhe / exclusão |
-| GET | `/readings/{codigo}/image[?size=thumb]` | autenticado | Imagem processada ou miniatura |
-| GET | `/stats/summary` | autenticado | Indicadores do período + período anterior + ambiente |
-| GET | `/stats/by-day` · `/stats/by-hour` | autenticado | Séries por dia (com dias vazios) e por hora local |
-| GET | `/stats/breakdown?by=` | autenticado | Totais por `sensor`, `variety`, `maturation`, `classification`, `source` ou `block` |
-| GET | `/stats/environment` | autenticado | Médias diárias de temperatura, umidade, luminosidade e solo |
-| POST | `/imports/preview` | admin, gestor | Valida o arquivo e mostra o resultado sem gravar |
-| POST | `/imports` | admin, gestor | Valida novamente e grava em uma transação |
-| GET | `/imports` · `/imports/{id}` · `/imports/templates/{tipo}` | admin, gestor | Histórico e modelos CSV |
-| GET | `/varieties` · `/public/overview` | público | Catálogo e números agregados da página inicial |
-| GET | `/system/status` · `/audit` | admin | Estado do sistema e trilha de auditoria |
-| GET | `/analysis/model` | autenticado | Detector em uso, classes que ele identifica, limites de envio e limitações |
-| GET | `/public/integrations` | público | Situação das integrações (só booleanos e descrições, sem IDs nem credenciais) |
-| GET | `/iot/thingspeak?period=recent\|24h\|7d\|30d&results=` | autenticado | Canal do ThingSpeak: campos, últimos valores, série e horário da última leitura |
-| GET | `/embrapa/questions?q=&page=&pageSize=&scope=grape\|all` | público (limitado por IP) | Busca no RespondeAgro (livro `uva` ou toda a coleção) |
-| GET | `/embrapa/questions/{id}` · `/embrapa/books` | público (limitado por IP) | Pergunta por identificador · livros indexados |
-| GET | `/embrapa/zarc/cultures` · `/embrapa/zarc?cultureId=&ibge=` | público (limitado por IP) | Culturas de uva do Agritec · janelas de plantio do Zarc |
-| GET | `/readings/{id}/embrapa` | leitura (limitado por IP) | Anomalias detectadas na leitura (YOLO ou análise de cor) cruzadas com o livro de uva do RespondeAgro |
-| GET | `/embrapa/municipalities` | público | Municípios do Submédio São Francisco aceitos na consulta do Zarc |
-
-O JSON é em **camelCase**. Erros sempre trazem `detail` em português (validação: `detail` + `errors`). As caixas de detecção seguem o padrão YOLO normalizado (`x, y, largura, altura`, entre 0 e 1).
-
-## Análise das imagens
-
-O fluxo de `/ingest`: validação do arquivo (JPEG/PNG/WEBP, limite de tamanho, proteção contra imagens gigantes) → correção de orientação e **remoção de EXIF/GPS** → detector → classificação → gravação da imagem (máx. 1600 px) e da miniatura (360 px) → leitura com código `OA-00001`.
-
-`app/services/detector.py` tem estas implementações:
-
-- **YOLO de cachos em ONNX** (`yolo`, padrão): o modelo publicado em `models/oasis-cachos.onnx` (YOLO26n) foi treinado com as 300 fotos reais do **Embrapa WGISD** e roda com o ONNX Runtime, sem PyTorch na API. Ele localiza os cachos; a variedade é a cadastrada no talhão e, dentro de cada cacho detectado (até 12), a análise de cor aponta manchas, mofo e bagas fora de cor. Os limiares dessa regra foram calibrados com cachos reais (`ml/reports/calibracao_cor.json`). Pré-processamento (letterbox 640 × 640) e pós-processamento estão em `letterbox()` e `decode_yolo_output()`. Os dados, as métricas de teste e as limitações estão na ficha `models/oasis-cachos.json` e em [`docs/yolo-embrapa.md`](docs/yolo-embrapa.md).
-- **Análise de cor** (`color`, usada sem modelo): segmentação HSV que localiza a região do cacho e mede manchas acastanhadas, mofo acinzentado e bagas fora de cor. **Avaliada com as fotos reais do WGISD, ela não localiza os cachos** (a caixa não coincidiu com nenhum cacho anotado) e aponta anomalias na maioria das fotos — por isso é só o recurso de contingência.
-- **YOLO completo** (`.pt` com as 12 classes de `ml/dataset.yaml`): para o modelo futuro treinado com o dataset próprio (requer `ultralytics`).
-
-**Troca e proteção do modelo:** um modelo ONNX só é carregado se o arquivo conferir com a sua ficha (SHA-256) e se as classes forem compatíveis com a tarefa; pesos sem nenhuma classe da OASIS (por exemplo, modelos genéricos do COCO) são recusados. No modo `auto`, qualquer falha volta para a análise de cor e é registrada no log; no modo `yolo`, a API não inicia. `GET /api/v1/analysis/model` informa o modelo em uso, a ficha, o que cada parte da análise decide (modelo, cadastro ou regra) e as limitações.
-
-A análise roda fora do laço de eventos da API, com limite de `OASIS_ANALYSIS_TIMEOUT_SECONDS` (504 se exceder); falhas do detector devolvem 503 sem gravar a leitura.
-
-As regras de `app/services/classifier.py`:
-
-| Detecções | Qualidade | Classificação |
-| --- | --- | --- |
-| Só cachos | Boa | APROVADA |
-| Anomalia leve (`maturacao_desigual`, `baga_irregular`, `mancha_leve`) | Atenção | EM OBSERVAÇÃO |
-| Anomalia grave (`podridao`, `baga_murcha`, `lesao`) | Necessita atenção | REVISÃO NECESSÁRIA |
-| Nenhum cacho identificado | Atenção | EM OBSERVAÇÃO (orienta revisar enquadramento/luz) |
-
-Anomalias com confiança abaixo de 0,5 são ignoradas. Treinamento e anotação: [`ml/README.md`](ml/README.md).
-
-## Importação de dados
-
-Formatos: **CSV** (`;`, `,` ou tabulação; UTF-8 ou Latin-1), **Excel .xlsx** (primeira planilha) e **JSON** (lista ou `{"items": [...]}`). Tipos: `readings` (leituras históricas), `sensors` (cadastro) e `environment` (medições). Cabeçalhos em português são reconhecidos (`data_hora`, `qualidade`, `variedade`, `temperatura`…), datas em `dd/mm/aaaa hh:mm` ou ISO (sem fuso = horário da propriedade), números com vírgula decimal.
-
-Cada linha é validada (sensor e variedade cadastrados, datas não futuras, faixas numéricas, coerência qualidade × classificação); linhas repetidas no arquivo e registros já existentes no banco são identificados. A gravação acontece em uma transação, registra o resultado em `import_jobs` (com os erros por linha) e na auditoria. Duplicados podem ser ignorados ou atualizados.
-
-Colunas opcionais ausentes em leituras importadas recebem valores explícitos, nunca estimados: maturação “não informada”, condição visual igual ao rótulo da qualidade, variedade do talhão do sensor, 1 cacho por leitura e versão de análise “Importado”. Leituras importadas não têm imagem nem caixas de detecção.
-
-## Integração com o ThingSpeak
-
-A página **Monitoramento** do painel usa `GET /api/v1/iot/thingspeak`, que consulta `GET https://api.thingspeak.com/channels/{THINGSPEAK_CHANNEL_ID}/feeds.json` ([documentação](https://www.mathworks.com/help/thingspeak/readdata.html)).
-
-- **Credenciais necessárias:** canal público → só `THINGSPEAK_CHANNEL_ID`; canal privado → também `THINGSPEAK_READ_API_KEY` (aba *API Keys* do canal). As credenciais MQTT de um dispositivo (client ID, usuário e senha) autenticam publicação/assinatura no broker MQTT do ThingSpeak e **não** são aceitas pela API REST de leitura; ficam no dispositivo que publica no canal.
-- **Períodos:** `recent` = últimos N registros (`results`, 10–1000); `24h`, `7d` e `30d` usam `days` + `timescale` (primeiro registro de cada janela de 10 min, 1 h e 4 h). `average` não é usado porque, segundo a documentação, trata NaN como zero.
-- **Localização:** a leitura pede `location=true`. A posição vem, em ordem, dos parâmetros `lat`/`long` de cada registro, de campos do canal chamados `Latitude`/`Longitude` (que saem dos gráficos) ou da posição fixa do canal; 0,0 é tratado como ausente. A página Monitoramento mostra a última posição e o trajeto no mapa.
-- **Campos:** `field1`…`field8` com o nome definido no canal (é a única descrição do significado de cada campo). Unidades só aparecem se informadas em `THINGSPEAK_FIELD_UNITS`. Valores viram número quando possível (aceita vírgula decimal); texto, vazio, NaN e infinito ficam de fora dos gráficos; campos de texto mostram o último valor.
-- **Atualização e limites:** cache de `THINGSPEAK_CACHE_SECONDS` (mín. 15 s — o intervalo mínimo de atualização de um canal no plano gratuito); o painel recarrega a cada `THINGSPEAK_REFRESH_SECONDS`. Os valores não são gravados no banco da OASIS.
-- **Falhas:** resposta `-1`/400/401/403 → acesso negado (orienta sobre a Read API Key); 404 → canal inexistente; 429 → limite; tempo esgotado → 504; JSON inválido → 502. Se houver resposta válida de até 1 h, ela é devolvida com `stale: true` e o motivo em `warning`.
-- **Validação:** `python -m app.cli check-integrations` lista o canal, os campos e os últimos valores. A Read API Key vai na URL (exigência da API de leitura) e, por isso, os logs de URL do httpx são silenciados em `main.py`.
-
-## Integração com a Embrapa (AgroAPI)
-
-A aba **Uvas** consome duas APIs da [AgroAPI](https://www.agroapi.cnptia.embrapa.br/portal/), sempre pela API OASIS (as credenciais nunca chegam ao navegador). Documentação usada: [primeiros passos](https://www.agroapi.cnptia.embrapa.br/portal/assets/docs/agroapi-primeiros-passos.pdf), [RespondeAgro](https://www.agroapi.cnptia.embrapa.br/portal/assets/docs/respondeagro.pdf) e [Agritec](https://www.agroapi.cnptia.embrapa.br/portal/assets/docs/agritec.pdf), além dos contratos Swagger/OpenAPI da loja.
-
-- **Autenticação:** `POST https://api.cnptia.embrapa.br/token` com `grant_type=client_credentials` e Basic `consumer key:consumer secret` (aplicação criada na loja e inscrita nas duas APIs). O token (3.600 s) é guardado em memória e renovado sozinho; um 401 com token em cache provoca uma renovação e nova tentativa.
-- **RespondeAgro v1:** `POST /respondeagro/v1/_search/template` com `query_one_book` (livro `EMBRAPA_BOOK_ID`, padrão `uva`), `query_all` ou `book_ids`, e `GET /respondeagro/v1/_doc/{id}`. A resposta (formato Elasticsearch) traz pergunta, resposta em HTML (com imagens em base64), capítulo, livro, ano e links do livro em PDF/EPUB. O HTML é sanitizado por lista de permissões (`services/sanitize.py`).
-- **Agritec v2:** `GET /agritec/v2/culturas` (culturas com “uva” no nome — nenhum ID é fixado no código), `GET /agritec/v2/zoneamento?idCultura=&codigoIBGE=&risco=todos`, `GET /agritec/v2/culturas/{id}/informacoes-adicionais` e `GET /agritec/v2/solos`. Só municípios do Submédio São Francisco listados em `app/catalog.py` são aceitos.
-- **Detecção → Embrapa:** em cada leitura, as anomalias do modelo (confiança ≥ 0,5, uma por classe, graves primeiro) viram buscas no livro de uva (`ANOMALY_EMBRAPA_QUERY` em `app/catalog.py`; 3 respostas por anomalia, com o mesmo cache). Sem anomalias, nenhuma chamada é feita; sem credenciais, nada é exibido no lugar.
-- **Limites e cache:** RespondeAgro gratuito até 100 mil requisições/mês; Agritec gratuito por um mês e até 1.000 requisições. Cache de 24 h (RespondeAgro) e 7 dias (Agritec), limite de 30 consultas públicas por minuto por IP e reaproveitamento da última resposta (até 7 dias) se a AgroAPI falhar.
-- **Erros tratados:** credenciais recusadas no `/token` (`invalid_client`), acesso negado do gateway (900901/900908), cota (429), indisponibilidade (5xx), tempo esgotado e corpo de erro do Agritec (`error.summary`/`fieldErrors`).
-- **Verificação sem credenciais:** o gateway da AgroAPI confere o caminho antes da autenticação (recurso inexistente → 404; existente → 401), o que permitiu confirmar todos os recursos usados; o fluxo de token foi exercitado contra o `/token` real com credenciais inválidas.
-
-## Limitações conhecidas e pendências
-
-- **Credenciais externas:** sem `THINGSPEAK_CHANNEL_ID` (e a Read API Key, se o canal for privado) o Monitoramento mostra “não configurado”; sem `EMBRAPA_CONSUMER_KEY`/`EMBRAPA_CONSUMER_SECRET` a aba Uvas informa a indisponibilidade do conteúdo da Embrapa — nada é simulado.
-- **Agritec:** cultivares, adubação e produtividade atendem culturas que não incluem a uva; só o Zarc é usado. Se a lista de culturas não tiver uva, a aba informa isso.
-- **Modelo YOLO:** treinado só com o WGISD (uma propriedade em Espírito Santo do Pinhal-SP, duas datas, duas câmeras); localiza cachos e classifica a variedade entre as 5 do WGISD (só Cabernet Sauvignon e Syrah estão no catálogo), mas não identifica doença ou qualidade. Ainda não foi avaliado com fotos do Vale do São Francisco nem das câmeras ESP32-CAM. Qualidade e doenças dependem de um dataset próprio anotado e validado por um responsável técnico (`python -m app.cli export-dataset`, ver `ml/README.md`). Pesos de uso não comercial (WGISD, CC BY-NC-SA 4.0).
-- **Cache e limite por processo:** com várias instâncias da API, cada uma mantém o seu (para escalar, usar Redis).
+**8. Custos:** **US$ 0/mês** no uso atual. Com 10× mais usuários, cerca de **US$ 52/mês** (Render Standard e Supabase Pro). Premissas em [`docs/nuvem.md`, seção 11](docs/nuvem.md#11-custos).
 
 ## Segurança
 
-Detalhes, matriz de permissões, testes e roteiro de demonstração em [`docs/seguranca.md`](docs/seguranca.md).
+- **Autenticação:** senhas com PBKDF2-SHA256 (240 mil iterações) e política mínima, JWT com expiração, bloqueio de login por e-mail e IP.
+- **Autorização:** perfis `admin`, `gestor` (exportadora) e `operador` verificados no servidor por uma matriz única (`app/rbac.py`), com **isolamento entre exportadoras** e acessos negados registrados na auditoria.
+- **Dispositivos:** token individual por sensor, exibido uma única vez e guardado como hash.
+- **Aplicação:** CORS restrito, CSP, HSTS, `nosniff`, `X-Frame-Options`, `Cache-Control: no-store`, consultas parametrizadas, CSV protegido contra injeção de fórmulas, imagens reprocessadas e sem metadados.
+- **Infraestrutura:** usuário de banco com privilégio mínimo (`oasis_api`) e outro só leitura para backup (`oasis_backup`), bucket privado acessado só pela API, com requisições S3 assinadas, segredos fora do repositório e varredura de segredos no CI.
 
-Senhas com PBKDF2-SHA256 (240 mil iterações) e política mínima; JWT com expiração; bloqueio de login por e-mail e IP; perfis `admin`, `gestor` (exportadora) e `operador` (campo e logística) verificados no servidor por uma matriz de permissões única (`app/rbac.py`), com isolamento entre exportadoras e acessos negados registrados na auditoria; usuário desativado perde o acesso imediatamente; token individual por dispositivo (exibido uma vez, guardado como hash); CORS restrito; cabeçalhos `nosniff`, `X-Frame-Options`, `Referrer-Policy`, CSP `default-src 'none'` e, sob HTTPS, HSTS; `Cache-Control: no-store` nas respostas da API; IP do cliente vindo só de proxy confiável (`X-Forwarded-For` enviado pelo próprio cliente é ignorado); consultas parametrizadas (SQLAlchemy) e busca textual com curingas escapados; CSV exportado protegido contra injeção de fórmulas; imagens reprocessadas e sem metadados; erros internos não expõem detalhes; auditoria de logins, alterações e importações. Integrações: credenciais só no servidor (`.env` fora do git), logs de URL do httpx silenciados, HTML externo sanitizado, tempos limite, cache e limite de consultas públicas por IP.
+Matriz de permissões, testes e roteiro de demonstração: [`docs/seguranca.md`](docs/seguranca.md).
 
-## Testes
-
-```bash
-python -m pytest -q
-```
-
-A suíte não chama serviços externos: o `conftest.py` desativa ThingSpeak e Embrapa e os testes das integrações usam `httpx.MockTransport` com respostas no formato da documentação oficial (incluindo os exemplos do RespondeAgro).
-
-## Enviando uma imagem pelo terminal
+## Testes e qualidade
 
 ```bash
-# código e token exibidos ao cadastrar o sensor no painel
-curl -X POST http://localhost:8000/api/v1/ingest \
-  -H "X-Device-Token: $TOKEN_DO_SENSOR" \
-  -F sensor_id=S-001 -F image=@uva.jpg
+python -m pytest -q        # 185 testes
 ```
+
+A suíte cobre API, segurança (RBAC, isolamento, senhas, criptografia e segredos), importação, análise de imagem, modelo ONNX publicado, pipeline de dados, fluxo de anotação, edge e integrações. Nenhum serviço externo é chamado: ThingSpeak e Embrapa são simulados com `httpx.MockTransport`, com respostas no formato da documentação oficial.
+
+## Documentação
+
+| Documento | Conteúdo |
+| --- | --- |
+| [`docs/yolo-embrapa.md`](docs/yolo-embrapa.md) | Fontes da Embrapa, dataset, treinamento, métricas, integração e limitações dos modelos |
+| [`ml/README.md`](ml/README.md) | Como coletar, preparar, treinar, avaliar e publicar os modelos |
+| [`docs/nuvem.md`](docs/nuvem.md) | Arquitetura em nuvem, deploy do zero, variáveis, backups e custos |
+| [`docs/producao.md`](docs/producao.md) | Implantação em servidor próprio com Docker e HTTPS |
+| [`docs/seguranca.md`](docs/seguranca.md) | Controles de segurança, matriz RBAC e testes |
+| [`iot/esp32-cam/README.md`](iot/esp32-cam/README.md) · [`edge/README.md`](edge/README.md) | Firmware da câmera e gateway de borda |
+
+## Limitações conhecidas
+
+- **Modelos:** treinados só com o WGISD (um vinhedo em Espírito Santo do Pinhal-SP, duas datas, duas câmeras). Ainda não foram avaliados com fotos do Vale do São Francisco nem das câmeras ESP32-CAM. O classificador conhece 5 variedades, das quais só Cabernet Sauvignon e Syrah estão no catálogo.
+- **Qualidade e doenças:** não há modelo treinado — as anomalias vêm de uma regra de cor calibrada. Um dataset próprio, anotado por um responsável técnico, já pode ser gerado com `python -m app.cli export-dataset` (ver [`ml/README.md`](ml/README.md)).
+- **Licença dos pesos:** uso não comercial (derivados do WGISD, CC BY-NC-SA 4.0).
+- **Escala:** cache e limite de requisições são por processo; com várias instâncias, usar Redis. No plano gratuito do Render, a análise de uma foto leva alguns segundos.
+
+## Equipe
+
+| Integrante |
+| --- |
+| Antonio Vinícius |
+| Renan Souza |
+| Lucas Vinícius |
+| Vitória Barboza |
 
 ---
 
+<div align="center">
+
+Dados de treino: **Embrapa WGISD** — Santos, T. T. *et al.*, Embrapa Informática Agropecuária (CC BY-NC-SA 4.0).<br>
 A classificação é baseada na análise computacional da imagem e **não substitui a avaliação agronômica profissional**.
+
+</div>
