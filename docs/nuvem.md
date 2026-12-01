@@ -6,10 +6,10 @@ Como a OASIS roda em produção: provedores, arquitetura, pipeline, segurança, 
 
 | O quê | URL |
 | --- | --- |
-| Sistema (frontend) | variável `OASIS_SITE_URL` do repositório `oasis-painel` (ex.: `https://oasis-vinicola.vercel.app`) |
-| API | variável `OASIS_API_URL` deste repositório (ex.: `https://oasis-api.onrender.com`) |
-| Verificação de saúde | `<URL da API>/health` |
-| Execuções do pipeline | aba **Actions** de cada repositório |
+| Sistema (frontend) | https://oasis-painel-lilac.vercel.app (variável `OASIS_SITE_URL` do repositório `oasis-painel`) |
+| API | https://oasis-api-apw0.onrender.com (variável `OASIS_API_URL` deste repositório) |
+| Verificação de saúde | https://oasis-api-apw0.onrender.com/health |
+| Execuções do pipeline | [Actions do oasis-api](https://github.com/Antonio-avsp/oasis-api/actions) · [Actions do oasis-painel](https://github.com/Antonio-avsp/oasis-painel/actions) |
 
 ## 2. Provedores, serviços e modelo de serviço
 
@@ -260,7 +260,7 @@ Se o número de usuários e câmeras aumentar:
   - no Supabase, plano Pro (8 GB de banco, 100 GB de arquivos) e computação maior.
 - **Horizontal:**
   - a API não guarda estado em disco, porque as fotos estão no bucket e os dados no banco. Por isso pode rodar com várias instâncias (`numInstances` nos planos pagos) atrás do balanceador do Render;
-  - com o workspace Professional, o Render faz **autoscaling** por CPU e memória;
+  - com o workspace Pro (US$ 25 por mês), o Render faz **autoscaling** por CPU e memória;
   - antes disso, o bloqueio de login e o limite de consultas, que hoje ficam na memória de cada instância, precisam ir para um armazenamento compartilhado (Render Key Value/Redis).
 - **Automática:** a Vercel já escala o frontend sozinha (CDN), e o pooler do Supabase distribui as conexões.
 
@@ -288,7 +288,7 @@ Custo de cada serviço nos dois cenários:
 | UptimeRobot | **US$ 0** | **US$ 0** |
 | **Total por mês** | **US$ 0** | **cerca de US$ 52** |
 
-Os valores vêm das páginas de preço e das calculadoras dos provedores, consultadas em novembro de 2026: [Render](https://render.com/pricing), [Supabase](https://supabase.com/pricing) e [Vercel](https://vercel.com/pricing). O relatório traz as capturas de tela. No cenário atual, o limite que chega primeiro é o 1 GB de fotos do Supabase, em cerca de 3 meses.
+Os valores vêm das páginas de preço e das calculadoras dos provedores, conferidas em 1º de dezembro de 2026: [Render](https://render.com/pricing), [Supabase](https://supabase.com/pricing) e [Vercel](https://vercel.com/pricing). O relatório traz as capturas de tela. No cenário atual, o limite que chega primeiro é o 1 GB de fotos do Supabase, em cerca de 3 meses.
 
 ## 12. Dificuldades encontradas
 
