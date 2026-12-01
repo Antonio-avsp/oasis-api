@@ -387,7 +387,6 @@ Sistema publicado em nuvem pública, com vários provedores (multicloud), todos 
 | Banco PostgreSQL | Supabase Database (Free) | PaaS (banco gerenciado) |
 | Fotos | Supabase Storage, API S3 (bucket privado) | PaaS (armazenamento de objetos) |
 | CI/CD e backups | GitHub Actions | SaaS |
-| Monitor e alerta | UptimeRobot | SaaS |
 
 **3. Diagrama da implantação**
 
@@ -402,16 +401,15 @@ flowchart LR
   GHA["GitHub Actions"] -- "deploy hook" --> API
   GHA -- "vercel deploy" --> FE
   GHA -- "backup criptografado" --> DB
-  UP["UptimeRobot"] -- "/health" --> API
 ```
 
 **4. Pipeline:** [`ci-cd.yml`](.github/workflows/ci-cd.yml) roda, a cada push e pull request, instalação e testes (Pytest), build da imagem Docker com teste do `/health` e varredura de segredos (gitleaks em todo o histórico). Na `main`, se tudo passar, dispara o deploy no Render e espera o `/health` mostrar o commit novo. O backup diário (banco todo dia; fotos aos domingos), criptografado com AES-256, está em [`backup.yml`](.github/workflows/backup.yml). Infraestrutura em código: [`render.yaml`](render.yaml), [`Dockerfile`](Dockerfile) e [`deploy/supabase/papeis.sql`](deploy/supabase/papeis.sql).
 
-**5. Deploy do zero:** Supabase → Render → ambientes e segredos do GitHub → Vercel → monitor. Passo a passo em [`docs/nuvem.md`, seção 5](docs/nuvem.md#5-deploy-do-zero).
+**5. Deploy do zero:** Supabase → Render → ambientes e segredos do GitHub → Vercel. Passo a passo em [`docs/nuvem.md`, seção 5](docs/nuvem.md#5-deploy-do-zero).
 
 **6. Variáveis e segredos:** os segredos de produção ficam só no Render (`DATABASE_URL`, `S3_*`, `OASIS_ADMIN_*`, `CORS_ORIGINS`) e nos ambientes `producao` e `backup` do GitHub (`RENDER_DEPLOY_HOOK_URL`, `OASIS_BACKUP_*`). Diferenças entre desenvolvimento e produção: [`docs/nuvem.md`, seção 6](docs/nuvem.md#6-variáveis-de-ambiente).
 
-**7. Logs e saúde:** `GET /health` informa API, banco e commit no ar (503 se o banco cair); o Render usa esse endpoint como health check e o UptimeRobot alerta por e-mail. Logs: Render (API), Vercel (site), Supabase (banco e bucket) e GitHub Actions (pipeline e backups).
+**7. Logs e saúde:** `GET /health` informa API, banco e commit no ar (503 se o banco cair); o Render usa esse endpoint como health check (só troca a versão no ar quando ele responde) e o job de deploy confere nele o commit publicado. Logs: Render (API), Vercel (site), Supabase (banco e bucket) e GitHub Actions (pipeline e backups).
 
 **8. Custos:** **US$ 0/mês** no uso atual. Com 10× mais usuários, cerca de **US$ 52/mês** (Render Standard e Supabase Pro). Premissas em [`docs/nuvem.md`, seção 11](docs/nuvem.md#11-custos).
 
