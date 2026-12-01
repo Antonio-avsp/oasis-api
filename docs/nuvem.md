@@ -6,10 +6,10 @@ Como a OASIS roda em produção: provedores, arquitetura, pipeline, segurança, 
 
 | O quê | URL |
 | --- | --- |
-| Sistema (frontend) | variável `OASIS_SITE_URL` do repositório `oasis-painel` (ex.: `https://oasis-vinicola.vercel.app`) |
-| API | variável `OASIS_API_URL` deste repositório (ex.: `https://oasis-api.onrender.com`) |
-| Verificação de saúde | `<URL da API>/health` |
-| Execuções do pipeline | aba **Actions** de cada repositório |
+| Sistema (frontend) | https://oasis-painel-lilac.vercel.app (variável `OASIS_SITE_URL` do repositório `oasis-painel`) |
+| API | https://oasis-api-apw0.onrender.com (variável `OASIS_API_URL` deste repositório) |
+| Verificação de saúde | https://oasis-api-apw0.onrender.com/health |
+| Execuções do pipeline | [Actions do oasis-api](https://github.com/Antonio-avsp/oasis-api/actions) · [Actions do oasis-painel](https://github.com/Antonio-avsp/oasis-painel/actions) |
 
 ## 2. Provedores, serviços e modelo de serviço
 
