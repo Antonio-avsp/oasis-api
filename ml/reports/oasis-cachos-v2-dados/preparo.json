@@ -1,0 +1,118 @@
+{
+  "gerado_em": "2026-12-07T00:31:22+00:00",
+  "classes": [
+    "cacho"
+  ],
+  "fontes": {
+    "WGISD": {
+      "commit": "6910edc5ae3aae8c20062941b1641821f0c30127",
+      "licenca": "CC BY-NC-SA 4.0",
+      "divisoes": {
+        "train": {
+          "imagens": 205,
+          "cachos": 3067,
+          "por_fonte": {
+            "WGISD": 205
+          }
+        },
+        "val": {
+          "imagens": 37,
+          "cachos": 512,
+          "por_fonte": {
+            "WGISD": 37
+          }
+        },
+        "test": {
+          "imagens": 58,
+          "cachos": 850,
+          "por_fonte": {
+            "WGISD": 58
+          }
+        }
+      }
+    },
+    "GBD": {
+      "doi": "10.5281/zenodo.7717055",
+      "licenca": "CC BY 4.0",
+      "divisoes": {
+        "train": {
+          "imagens": 541,
+          "cachos": 625,
+          "por_fonte": {
+            "GBD": 541
+          }
+        },
+        "val": {
+          "imagens": 178,
+          "cachos": 210,
+          "por_fonte": {
+            "GBD": 178
+          }
+        },
+        "test": {
+          "imagens": 185,
+          "cachos": 221,
+          "por_fonte": {
+            "GBD": 185
+          }
+        }
+      },
+      "excluidas": [],
+      "caixas_recortadas": 0,
+      "linhas_descartadas": 0,
+      "vazamento_removido": [
+        {
+          "removida": "train/IMG_20220721_103528",
+          "parecida_com": "test/IMG_20220721_103529_1"
+        },
+        {
+          "removida": "val/IMG_20220721_133416",
+          "parecida_com": "test/IMG_20220721_133417"
+        },
+        {
+          "removida": "train/IMG_20220721_135939",
+          "parecida_com": "test/IMG_20220721_135940"
+        },
+        {
+          "removida": "val/IMG_20220721_142131",
+          "parecida_com": "test/IMG_20220721_141254"
+        },
+        {
+          "removida": "train/IMG_20220721_140118",
+          "parecida_com": "val/IMG_20220721_140117"
+        },
+        {
+          "removida": "train/IMG_20220811_104802",
+          "parecida_com": "val/IMG_20220811_104800"
+        }
+      ]
+    }
+  },
+  "combinado": {
+    "train": {
+      "imagens": 746,
+      "cachos": 3692,
+      "por_fonte": {
+        "WGISD": 205,
+        "GBD": 541
+      }
+    },
+    "val": {
+      "imagens": 215,
+      "cachos": 722,
+      "por_fonte": {
+        "WGISD": 37,
+        "GBD": 178
+      }
+    },
+    "test": {
+      "imagens": 243,
+      "cachos": 1071,
+      "por_fonte": {
+        "WGISD": 58,
+        "GBD": 185
+      }
+    }
+  },
+  "licenca_resultante": "CC BY-NC-SA 4.0 (a mais restritiva das fontes)"
+}
