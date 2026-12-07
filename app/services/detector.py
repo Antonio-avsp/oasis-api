@@ -316,7 +316,7 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:
 
 # Uma caixa com pelo menos esta fração da área dentro de outra caixa, de confiança maior, é um fragmento do mesmo
 # cacho (ou um cacho dentro de outro) e é descartada. Medido no teste oficial do WGISD com o modelo 1.0.0:
-# precisão 78,6% → 84,4% e F1 0,762 → 0,782, com recall 73,9% → 72,9% (ml/reports/oasis-cachos-v2/aninhadas.json).
+# precisão 78,6% → 84,4% e F1 0,762 → 0,782, com recall 73,9% → 72,9% (ml/reports/oasis-cachos/aninhadas.json).
 NESTED_CONTAINMENT = 0.85
 
 

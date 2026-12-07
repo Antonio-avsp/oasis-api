@@ -1,0 +1,61 @@
+{
+  "descricao": "Efeito da supressão de caixas aninhadas (app/services/detector.py → suppress_nested, NESTED_CONTAINMENT = 0,85) no modelo OASIS Cachos 1.0.0, medido com o pipeline de inferência da API (ml/evaluate.py) no limiar da ficha.",
+  "medido_em": "2026-12-07",
+  "teste_oficial_wgisd": {
+    "sem_supressao": {
+      "instances": 850,
+      "predictions": 799,
+      "true_positives": 628,
+      "false_positives": 171,
+      "false_negatives": 222,
+      "precision": 0.786,
+      "recall": 0.7388,
+      "f1": 0.7617,
+      "map50": 0.83,
+      "map50_95": 0.4807,
+      "confidence": 0.29
+    },
+    "com_supressao": {
+      "instances": 850,
+      "predictions": 735,
+      "true_positives": 620,
+      "false_positives": 115,
+      "false_negatives": 230,
+      "precision": 0.8435,
+      "recall": 0.7294,
+      "f1": 0.7823,
+      "map50": 0.8254,
+      "map50_95": 0.4782,
+      "confidence": 0.29
+    }
+  },
+  "teste_gbd_fotos_de_perto": {
+    "sem_supressao": {
+      "instances": 221,
+      "predictions": 78,
+      "true_positives": 19,
+      "false_positives": 59,
+      "false_negatives": 202,
+      "precision": 0.2436,
+      "recall": 0.086,
+      "f1": 0.1271,
+      "map50": 0.0709,
+      "map50_95": 0.0388,
+      "confidence": 0.29
+    },
+    "com_supressao": {
+      "instances": 221,
+      "predictions": 75,
+      "true_positives": 19,
+      "false_positives": 56,
+      "false_negatives": 202,
+      "precision": 0.2533,
+      "recall": 0.086,
+      "f1": 0.1284,
+      "map50": 0.0734,
+      "map50_95": 0.0397,
+      "confidence": 0.29
+    }
+  },
+  "conclusao": "Menos falsos positivos (fragmentos do mesmo cacho) com perda pequena de recall. Nas fotos de perto, o problema principal do modelo 1.0.0 é outro: ele quase não encontra os cachos (recall 8,6%), o que só o retreinamento resolve."
+}
