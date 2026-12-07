@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from app.services import detector as detector_module
-from app.services.detector import ColorThresholds, decode_yolo_output, letterbox, nms, region_anomalies, resolve_model_path
+from app.services.detector import ColorThresholds, decode_yolo_output, letterbox, nms, region_anomalies, resolve_model_path, suppress_nested
 from app.services.model_card import ModelCardError, load_model_card
 
 from .images import grape_cluster
@@ -52,6 +52,25 @@ def test_decode_end2end_output_and_clipping():
     assert [d.confidence for d in dets] == [0.95, 0.7]
     x, y, w, h = dets[1].box
     assert x + w <= 1.0 and y >= 0 and w > 0 and h > 0
+
+
+def test_nested_fragments_of_the_same_cluster_are_removed():
+    # cacho inteiro (0,9) com dois pedaços dentro (0,6 e 0,5) e um cacho vizinho que só encosta (0,4)
+    boxes = np.array([[100, 100, 300, 400], [120, 120, 220, 260], [150, 250, 280, 390], [290, 120, 420, 400]], dtype=np.float32)
+    scores = np.array([0.9, 0.6, 0.5, 0.4])
+    assert suppress_nested(boxes, scores, np.array([0, 1, 2, 3])).tolist() == [0, 3]
+    # um pedaço mais confiante que a caixa grande não a apaga: a caixa grande não está "dentro" do pedaço
+    assert suppress_nested(boxes, np.array([0.5, 0.9, 0.1, 0.1]), np.array([1, 0])).tolist() == [1, 0]
+
+
+def test_decode_end2end_drops_nested_boxes_but_keeps_neighbours():
+    out = np.zeros((1, 300, 6), dtype=np.float32)
+    out[0, 0] = [100, 100, 300, 400, 0.9, 0]
+    out[0, 1] = [120, 120, 220, 260, 0.6, 0]  # dentro do primeiro
+    out[0, 2] = [290, 120, 420, 400, 0.4, 0]  # vizinho
+    kw = dict(ratio=1.0, left=0, top=0, image_size=(640, 640), confidence=0.25, iou=0.7, end2end=True)
+    assert [d.confidence for d in decode_yolo_output(out, ["cacho"], **kw)] == [0.9, 0.4]
+    assert [d.confidence for d in decode_yolo_output(out, ["cacho"], containment=None, **kw)] == [0.9, 0.6, 0.4]
 
 
 def test_decode_refuses_output_with_other_classes():
