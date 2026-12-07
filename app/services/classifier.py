@@ -83,7 +83,7 @@ def analyze(
 
     if main is None:
         visual_condition = "Cacho não identificado"
-        observations = "Nenhum cacho foi identificado com confiança suficiente. Verifique o enquadramento, a iluminação e a limpeza da lente."
+        observations = "Nenhum cacho foi encontrado com segurança na foto. Tente outra foto, com o cacho inteiro, de perto, com boa luz e a lente limpa."
         quality = "atencao"
     elif anomalies:
         top = max(anomalies, key=lambda a: (a.label in SEVERE_ANOMALIES, a.confidence))

@@ -75,10 +75,10 @@ def test_multipage_tiff_uses_first_page():
 @pytest.mark.parametrize(
     ("data", "message"),
     [
-        (_encode(Image.new("RGB", (100, 100)), "GIF"), "256 cores"),
-        (b"%PDF-1.4 arquivo que nao e imagem", "não é uma imagem válida"),
-        (b"\xff\xd8\xff\xe0" + b"0" * 200, "corrompido"),
-        (_encode(_striped(), "JPEG")[:900], "corrompido"),
+        (_encode(Image.new("RGB", (100, 100)), "GIF"), "formato de imagem não é aceito"),
+        (b"%PDF-1.4 arquivo que nao e imagem", "pode estar danificado"),
+        (b"\xff\xd8\xff\xe0" + b"0" * 200, "danificado"),
+        (_encode(_striped(), "JPEG")[:900], "danificado"),
         (_encode(Image.new("RGB", (40, 300)), "PNG"), "pequena demais"),
     ],
     ids=["gif", "pdf", "jpeg-cabecalho", "jpeg-cortado", "pequena"],
@@ -96,4 +96,4 @@ def test_ingest_accepts_heic_and_rejects_gif_by_content(client, operador_headers
     assert res.json()["clustersDetected"] == 1
     gif_named_jpg = _encode(Image.new("RGB", (100, 100)), "GIF")
     res = client.post(f"{API}/ingest", data={"sensor_id": "T-001"}, files={"image": ("foto.jpg", gif_named_jpg, "image/jpeg")}, headers=operador_headers)
-    assert res.status_code == 415 and "256 cores" in res.json()["detail"]
+    assert res.status_code == 415 and res.json()["detail"] == "Este formato de imagem não é aceito. Envie a foto em JPG, JPEG, PNG, WEBP, HEIC, HEIF, AVIF, BMP ou TIFF."

@@ -176,13 +176,13 @@ def test_invalid_credentials_and_denied_access():
 
     with pytest.raises(ExternalServiceError) as exc:
         make_service(invalid_client).search("poda")
-    assert exc.value.status_code == 502 and "EMBRAPA_CONSUMER_KEY" in exc.value.message
+    assert exc.value.status_code == 502 and "EMBRAPA_CONSUMER_KEY" in exc.value.message + (exc.value.technical or "")
 
     api = FakeAgroAPI()
     api.routes[("POST", "/respondeagro/v1/_search/template")] = httpx.Response(403, text="<ams:fault><ams:code>900908</ams:code></ams:fault>")
     with pytest.raises(ExternalServiceError) as exc:
         make_service(api).search("poda")
-    assert "Subscribe" in exc.value.message
+    assert "Subscribe" in exc.value.message + (exc.value.technical or "")
 
 
 @pytest.mark.parametrize(("status", "expected", "fragment"), [(429, 503, "limite"), (500, 503, "indisponível")])
@@ -191,7 +191,7 @@ def test_quota_and_server_errors(status, expected, fragment):
     api.routes[("POST", "/respondeagro/v1/_search/template")] = httpx.Response(status, text="<fault/>")
     with pytest.raises(ExternalServiceError) as exc:
         make_service(api).search("poda")
-    assert exc.value.status_code == expected and fragment in exc.value.message
+    assert exc.value.status_code == expected and fragment in exc.value.message + (exc.value.technical or "")
 
 
 def test_timeout():
@@ -208,7 +208,7 @@ def test_not_configured_never_calls_the_api():
     svc = make_service(api, embrapa_consumer_secret="")
     with pytest.raises(ExternalServiceError) as exc:
         svc.search("poda")
-    assert exc.value.status_code == 503 and "EMBRAPA_CONSUMER_KEY" in exc.value.message and api.calls == []
+    assert exc.value.status_code == 503 and "EMBRAPA_CONSUMER_KEY" in exc.value.message + (exc.value.technical or "") and api.calls == []
 
 
 def test_previous_result_is_reused_when_agroapi_fails(monkeypatch):
@@ -264,7 +264,7 @@ def test_zarc_windows_soils_and_info():
     assert [(w.soil, w.risk) for w in z.windows] == [("AD1", 20), ("AD2", 30)]  # janela com datas inválidas descartada
     assert (z.windows[0].start_day, z.windows[0].start_month, z.windows[0].end_day, z.windows[0].end_month) == (11, 3, 30, 6)
     assert z.soils == {"AD1": "AD1: 0.34 até 0.46 (mm/cm)", "AD2": "AD2: 0.46 até 0.61 (mm/cm)"}  # só os solos citados
-    assert z.info["portaria"] == "Port. 412 de 30/12/2020" and "Zarc" in z.source
+    assert z.info["portaria"] == "Port. 412 de 30/12/2020" and "Zoneamento Agrícola de Risco Climático" in z.source
 
 
 def test_zarc_validations_and_documented_error_body():
@@ -279,7 +279,7 @@ def test_zarc_validations_and_documented_error_body():
     api.routes[("GET", "/agritec/v2/zoneamento")] = httpx.Response(400, json={"error": {"status": 400, "code": "dados-invalidos", "summary": "A requisição não pode ser processada.", "fieldErrors": [{"field": "idCultura", "summary": "Identificador da cultura não encontrado."}]}})
     with pytest.raises(ExternalServiceError) as exc:
         svc.zarc(7002, 2611101)
-    assert "Identificador da cultura não encontrado." in exc.value.message
+    assert "Identificador da cultura não encontrado." in exc.value.message + (exc.value.technical or "")
 
 
 # ------------------------------------------------------------------ rotas da API
@@ -318,7 +318,7 @@ def test_public_routes(client, embrapa_override):
 def test_route_not_configured_and_status_without_secrets(client, embrapa_override):
     embrapa_override(FakeAgroAPI(), embrapa_consumer_key="", embrapa_consumer_secret="")
     res = client.get(f"{API}/embrapa/questions", params={"q": "poda"})
-    assert res.status_code == 503 and "EMBRAPA_CONSUMER_KEY" in res.json()["detail"]
+    assert res.status_code == 503 and res.json()["detail"] == "O conteúdo da Embrapa ainda não está disponível."
     status = client.get(f"{API}/public/integrations").json()
     assert status["embrapa"]["configured"] is False and status["detector"]["configured"] is True and status["yoloLoaded"] is False
 

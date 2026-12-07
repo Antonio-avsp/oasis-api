@@ -58,8 +58,8 @@ log = logging.getLogger("oasis.embrapa")
 T = TypeVar("T")
 Scope = Literal["grape", "all"]
 
-SOURCE_RESPONDE = "Embrapa — Coleção 500 Perguntas 500 Respostas, via API RespondeAgro (AgroAPI)"
-SOURCE_AGRITEC = "Embrapa/MAPA — Zoneamento Agrícola de Risco Climático (Zarc), via API Agritec v2 (AgroAPI)"
+SOURCE_RESPONDE = "Embrapa, Coleção 500 Perguntas 500 Respostas"
+SOURCE_AGRITEC = "Embrapa e Ministério da Agricultura, Zoneamento Agrícola de Risco Climático"
 STALE_SECONDS = 7 * 24 * 3600
 GRAPE = re.compile(r"\bUVAS?\b")
 DOC_ID = re.compile(r"^[a-z0-9-]{1,40}_\d{1,4}$")
@@ -124,7 +124,7 @@ def parse_question(doc: Any) -> EmbrapaQuestionOut | None:
 
 def parse_search(data: Any, *, query: str, scope: str, book_id: str | None, page: int, size: int, fetched_at: datetime) -> EmbrapaSearchOut:
     if not isinstance(data, dict) or not isinstance(data.get("hits"), dict):
-        raise ExternalServiceError("O RespondeAgro devolveu uma resposta em formato inesperado.", 502)
+        raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical="O RespondeAgro devolveu uma resposta em formato inesperado.")
     hits = data["hits"]
     items = [q for h in hits.get("hits") or [] if (q := parse_question(h))]
     raw_total = hits.get("total")
@@ -167,7 +167,7 @@ def parse_window(raw: Any) -> AgritecWindowOut | None:
 
 def _data(payload: Any, what: str) -> Any:
     if not isinstance(payload, dict) or "data" not in payload:
-        raise ExternalServiceError(f"O Agritec devolveu uma resposta em formato inesperado ({what}).", 502)
+        raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical=f"O Agritec devolveu uma resposta em formato inesperado ({what}).")
     return payload["data"]
 
 
@@ -219,8 +219,9 @@ class EmbrapaService:
     def _require(self) -> None:
         if not self.configured:
             raise ExternalServiceError(
-                "A integração com a Embrapa ainda não foi configurada no servidor. Defina EMBRAPA_CONSUMER_KEY e EMBRAPA_CONSUMER_SECRET (aplicação criada na loja da AgroAPI).",
+                "O conteúdo da Embrapa ainda não está disponível.",
                 503,
+                technical="Integração com a Embrapa não configurada: defina EMBRAPA_CONSUMER_KEY e EMBRAPA_CONSUMER_SECRET (aplicação criada na loja da AgroAPI).",
             )
 
     def _client(self) -> httpx.Client:
@@ -235,18 +236,18 @@ class EmbrapaService:
             try:
                 res = client.post(f"{self.base}/token", data={"grant_type": "client_credentials"}, auth=(s.embrapa_consumer_key, s.embrapa_consumer_secret))
             except httpx.TimeoutException:
-                raise ExternalServiceError("A AgroAPI da Embrapa demorou demais para gerar o token de acesso. Tente novamente.", 504)
+                raise ExternalServiceError("A Embrapa demorou para responder. Tente novamente em instantes.", 504, technical="A AgroAPI da Embrapa demorou demais para gerar o token de acesso. Tente novamente.")
             except httpx.HTTPError:
-                raise ExternalServiceError("Não foi possível conectar à AgroAPI da Embrapa.", 503)
+                raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 503, technical="Não foi possível conectar à AgroAPI da Embrapa.")
             if res.status_code in (400, 401):
-                raise ExternalServiceError("A AgroAPI recusou as credenciais da aplicação. Confira EMBRAPA_CONSUMER_KEY e EMBRAPA_CONSUMER_SECRET.", 502)
+                raise ExternalServiceError("O conteúdo da Embrapa está indisponível no momento. Avise o administrador.", 502, technical="A AgroAPI recusou as credenciais da aplicação. Confira EMBRAPA_CONSUMER_KEY e EMBRAPA_CONSUMER_SECRET.")
             if res.status_code >= 400:
-                raise ExternalServiceError(f"A AgroAPI respondeu com erro {res.status_code} ao gerar o token de acesso.", 503 if res.status_code >= 500 else 502)
+                raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 503 if res.status_code >= 500 else 502, technical=f"A AgroAPI respondeu com erro {res.status_code} ao gerar o token de acesso.")
             try:
                 body = res.json()
                 token, expires = str(body["access_token"]), float(body.get("expires_in") or 3600)
             except (ValueError, KeyError, TypeError):
-                raise ExternalServiceError("A AgroAPI devolveu uma resposta inválida ao gerar o token de acesso.", 502)
+                raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical="A AgroAPI devolveu uma resposta inválida ao gerar o token de acesso.")
             # Validade "indeterminada" (-1 na loja) chega como número enorme: renova ao menos a cada 24 h, com 60 s de folga.
             ttl = min(expires, 86400) - 60 if expires > 0 else 86400
             self._token = (token, now + max(ttl, 30))
@@ -259,28 +260,29 @@ class EmbrapaService:
                 try:
                     res = client.request(method, f"{self.base}{path}", params=params, json=json, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
                 except httpx.TimeoutException:
-                    raise ExternalServiceError("A AgroAPI da Embrapa demorou demais para responder. Tente novamente em instantes.", 504)
+                    raise ExternalServiceError("A Embrapa demorou para responder. Tente novamente em instantes.", 504, technical="A AgroAPI da Embrapa demorou demais para responder. Tente novamente em instantes.")
                 except httpx.HTTPError:
-                    raise ExternalServiceError("Não foi possível conectar à AgroAPI da Embrapa.", 503)
+                    raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 503, technical="Não foi possível conectar à AgroAPI da Embrapa.")
                 if res.status_code != 401:
                     break  # 401 com token em cache = token expirado ou revogado: renova uma vez
         if res.status_code == 404 and not_found_ok:
             return None
         if res.status_code in (401, 403):
             raise ExternalServiceError(
-                "A AgroAPI negou o acesso. Verifique se a aplicação está inscrita (Subscribe) nas APIs RespondeAgro v1 e Agritec v2 e se o plano está ativo.", 502
+                "O conteúdo da Embrapa está indisponível no momento. Avise o administrador.", 502,
+                technical="A AgroAPI negou o acesso. Verifique se a aplicação está inscrita (Subscribe) nas APIs RespondeAgro v1 e Agritec v2 e se o plano está ativo.",
             )
         if res.status_code == 429:
-            raise ExternalServiceError("O limite de requisições do plano da AgroAPI foi atingido. As consultas voltam a funcionar quando a cota for renovada.", 503)
+            raise ExternalServiceError("O limite de consultas à Embrapa foi atingido. Tente novamente mais tarde.", 503, technical="O limite de requisições do plano da AgroAPI foi atingido. As consultas voltam a funcionar quando a cota for renovada.")
         if res.status_code >= 500:
-            raise ExternalServiceError(f"A AgroAPI está indisponível no momento (erro {res.status_code}). Tente novamente mais tarde.", 503)
+            raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 503, technical=f"A AgroAPI está indisponível no momento (erro {res.status_code}). Tente novamente mais tarde.")
         if res.status_code >= 400:
             detail = _agritec_error(res)
-            raise ExternalServiceError(f"A AgroAPI recusou a consulta: {detail}" if detail else f"A AgroAPI recusou a consulta (erro {res.status_code}).", 502)
+            raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical=f"A AgroAPI recusou a consulta: {detail}" if detail else f"A AgroAPI recusou a consulta (erro {res.status_code}).")
         try:
             return res.json()
         except ValueError:
-            raise ExternalServiceError("A AgroAPI devolveu uma resposta que não é JSON válido.", 502)
+            raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical="A AgroAPI devolveu uma resposta que não é JSON válido.")
 
     def _cached(self, key: str, hours: float, loader: Callable[[], T]) -> T:
         hit = self.cache.get(key)
@@ -338,7 +340,7 @@ class EmbrapaService:
             data = self._call("POST", "/respondeagro/v1/_search/template", json={"id": "book_ids"})
             buckets = (((data or {}).get("aggregations") or {}).get("book_ids") or {}).get("buckets") if isinstance(data, dict) else None
             if not isinstance(buckets, list):
-                raise ExternalServiceError("O RespondeAgro devolveu uma resposta em formato inesperado (livros).", 502)
+                raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical="O RespondeAgro devolveu uma resposta em formato inesperado (livros).")
             return [EmbrapaBookOut(id=str(b["key"]), questions=_int(b.get("doc_count")) or 0) for b in buckets if isinstance(b, dict) and b.get("key")]
 
         return self._cached("ra:books", 24 * 7, load)
@@ -372,7 +374,7 @@ class EmbrapaService:
         def load() -> list[AgritecCultureOut]:
             items = _data(self._call("GET", "/agritec/v2/culturas"), "culturas")
             if not isinstance(items, list):
-                raise ExternalServiceError("O Agritec devolveu uma resposta em formato inesperado (culturas).", 502)
+                raise ExternalServiceError("Não foi possível buscar o conteúdo da Embrapa agora. Tente novamente mais tarde.", 502, technical="O Agritec devolveu uma resposta em formato inesperado (culturas).")
             cultures = [c for c in map(parse_culture, items) if c and GRAPE.search(fold(c.name))]
             return sorted(cultures, key=lambda c: c.name)
 
@@ -385,7 +387,7 @@ class EmbrapaService:
             raise ExternalServiceError("Município fora da lista disponível para consulta.", 422)
         culture = next((c for c in self.grape_cultures() if c.id == culture_id), None)
         if culture is None:
-            raise ExternalServiceError("Cultura não encontrada entre as culturas de uva do Agritec.", 404)
+            raise ExternalServiceError("Cultura de uva não encontrada.", 404, technical="Cultura não encontrada entre as culturas de uva do Agritec.")
         hours = self.settings.embrapa_agritec_cache_hours
 
         def load_windows() -> tuple[list[AgritecWindowOut], str | None, datetime]:

@@ -15,8 +15,17 @@ def _send(client, headers, kind, name, content, endpoint="/imports/preview", **f
 
 def test_templates(client, gestor_headers, operador_headers):
     res = client.get(f"{API}/imports/templates/readings", headers=gestor_headers)
-    assert res.status_code == 200 and "sensor_id;captured_at" in res.content.decode("utf-8-sig")
+    assert res.status_code == 200 and res.content.decode("utf-8-sig").startswith("sensor;data_hora;variedade;qualidade;confianca")
     assert client.get(f"{API}/imports/templates/readings", headers=operador_headers).status_code == 403
+
+
+def test_portuguese_template_headers_are_accepted_back():
+    from app.services.imports import TEMPLATES, _header, template_csv
+
+    for kind, internal in TEMPLATES.items():
+        headers = template_csv(kind).strip().split(";")
+        assert [_header(h) for h in headers] == [c for c in internal if c != "model_version"]
+        assert all(h.isascii() and "_id" not in h and "_at" not in h for h in headers)
 
 
 def test_readings_preview_validates_each_row(client, gestor_headers, sensor):

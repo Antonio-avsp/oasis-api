@@ -109,7 +109,7 @@ def _geo_field(names: dict[str, str | None], accepted: set[str]) -> str | None:
 def build_feed(payload: Any, *, channel_id: str, period: str, aggregation: str, units: dict[str, str], refresh_seconds: int, fetched_at: datetime) -> ThingSpeakFeedOut:
     """Valida e converte a resposta de /channels/{id}/feeds.json."""
     if not isinstance(payload, dict) or not isinstance(payload.get("channel"), dict) or not isinstance(payload.get("feeds"), list):
-        raise ExternalServiceError("O ThingSpeak devolveu uma resposta em formato inesperado.", 502)
+        raise ExternalServiceError("Não foi possível buscar as medições do campo agora. Tente novamente em instantes.", 502, technical="O ThingSpeak devolveu uma resposta em formato inesperado.")
     ch = payload["channel"]
     channel = ThingSpeakChannelOut(
         id=_int(ch.get("id")) or int(channel_id),
@@ -250,24 +250,24 @@ class ThingSpeakService:
             with httpx.Client(timeout=s.thingspeak_timeout_seconds, transport=self.transport, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}) as client:
                 res = client.get(url, params=params)
         except httpx.TimeoutException:
-            raise ExternalServiceError("O ThingSpeak demorou demais para responder. Tente novamente em instantes.", 504)
+            raise ExternalServiceError("As medições do campo demoraram para chegar. Tente novamente em instantes.", 504, technical="O ThingSpeak demorou demais para responder. Tente novamente em instantes.")
         except httpx.HTTPError:
-            raise ExternalServiceError("Não foi possível conectar ao ThingSpeak. Verifique a conexão do servidor com a internet.", 503)
+            raise ExternalServiceError("Não foi possível buscar as medições do campo agora. Tente novamente em instantes.", 503, technical="Não foi possível conectar ao ThingSpeak. Verifique a conexão do servidor com a internet.")
 
         body = res.text.strip()
         if res.status_code in (400, 401, 403) or body == "-1":
             # A documentação do ThingSpeak responde "-1" quando não há acesso ao canal.
-            raise ExternalServiceError("O ThingSpeak recusou o acesso ao canal. Se ele for privado, confira a THINGSPEAK_READ_API_KEY (aba API Keys do canal).", 502)
+            raise ExternalServiceError("As medições do campo estão indisponíveis no momento. Avise o administrador.", 502, technical="O ThingSpeak recusou o acesso ao canal. Se ele for privado, confira a THINGSPEAK_READ_API_KEY (aba API Keys do canal).")
         if res.status_code == 404:
-            raise ExternalServiceError(f"Canal {s.thingspeak_channel_id} não encontrado no ThingSpeak. Confira o THINGSPEAK_CHANNEL_ID.", 502)
+            raise ExternalServiceError("As medições do campo estão indisponíveis no momento. Avise o administrador.", 502, technical=f"Canal {s.thingspeak_channel_id} não encontrado no ThingSpeak. Confira o THINGSPEAK_CHANNEL_ID.")
         if res.status_code == 429:
-            raise ExternalServiceError("O ThingSpeak limitou temporariamente as consultas (429). Aguarde alguns instantes.", 503)
+            raise ExternalServiceError("Muitas consultas seguidas às medições do campo. Aguarde alguns instantes.", 503, technical="O ThingSpeak limitou temporariamente as consultas (429). Aguarde alguns instantes.")
         if res.status_code >= 400:
-            raise ExternalServiceError(f"O ThingSpeak respondeu com erro {res.status_code}. Tente novamente mais tarde.", 503 if res.status_code >= 500 else 502)
+            raise ExternalServiceError("Não foi possível buscar as medições do campo agora. Tente novamente em instantes.", 503 if res.status_code >= 500 else 502, technical=f"O ThingSpeak respondeu com erro {res.status_code}. Tente novamente mais tarde.")
         try:
             return res.json()
         except ValueError:
-            raise ExternalServiceError("O ThingSpeak devolveu uma resposta que não é JSON válido.", 502)
+            raise ExternalServiceError("Não foi possível buscar as medições do campo agora. Tente novamente em instantes.", 502, technical="O ThingSpeak devolveu uma resposta que não é JSON válido.")
 
 
 @lru_cache

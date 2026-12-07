@@ -107,7 +107,7 @@ def test_http_errors_are_translated(response, status, fragment):
     svc, _ = make_service(lambda _r: response)
     with pytest.raises(ExternalServiceError) as exc:
         svc.feed()
-    assert exc.value.status_code == status and fragment in exc.value.message
+    assert exc.value.status_code == status and fragment in exc.value.message + (exc.value.technical or "")
 
 
 @pytest.mark.parametrize(("error", "status"), [(httpx.ReadTimeout("t"), 504), (httpx.ConnectError("c"), 503)])
@@ -135,7 +135,7 @@ def test_last_valid_response_is_served_when_thingspeak_fails(monkeypatch):
     now = external.time.monotonic()
     monkeypatch.setattr(external.time, "monotonic", lambda: now + 120)  # cache vencido
     stale = svc.feed()
-    assert stale.stale and "502" in stale.warning and stale.entries == fresh.entries
+    assert stale.stale and "Tente novamente" in stale.warning and stale.entries == fresh.entries
 
 
 # ------------------------------------------------------------------ rota da API
@@ -165,7 +165,7 @@ def test_route_requires_login_and_returns_camel_case(client, operador_headers, t
 def test_route_reports_upstream_errors_in_portuguese(client, operador_headers, thingspeak_override):
     thingspeak_override(lambda _r: httpx.Response(200, text="-1"))
     res = client.get(f"{API}/iot/thingspeak", headers=operador_headers)
-    assert res.status_code == 502 and "recusou o acesso" in res.json()["detail"]
+    assert res.status_code == 502 and res.json()["detail"] == "As medições do campo estão indisponíveis no momento. Avise o administrador."
 
 
 def test_route_when_not_configured(client, operador_headers, thingspeak_override):
@@ -208,3 +208,12 @@ def test_location_is_requested():
     svc, calls = make_service(ok)
     svc.feed()
     assert calls[0].url.params["location"] == "true"
+
+
+def test_user_messages_hide_technical_details_but_logs_keep_them(caplog):
+    """O usuário vê uma frase simples; o nome da variável de configuração fica só no log do servidor."""
+    svc, _ = make_service(lambda _r: httpx.Response(400, text="-1"))
+    with caplog.at_level("WARNING", logger="oasis.external"), pytest.raises(ExternalServiceError) as exc:
+        svc.feed()
+    assert "THINGSPEAK" not in exc.value.message and "API" not in exc.value.message
+    assert "THINGSPEAK_READ_API_KEY" in caplog.text
