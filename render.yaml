@@ -62,3 +62,17 @@ services:
         value: "60"
       - key: OASIS_TIMEZONE
         value: America/Recife
+      # IoT: canal do ThingSpeak lido pela API REST (público: basta o ID; privado: também a chave de leitura)
+      - key: THINGSPEAK_CHANNEL_ID
+        value: "3497846"        # canal "PI 2026.2" (temperatura e umidade do ESP32)
+      - key: THINGSPEAK_FIELD_UNITS
+        value: field1=°C,field2=%
+      - key: THINGSPEAK_READ_API_KEY
+        sync: false             # só para canal privado
+      # Embrapa AgroAPI (RespondeAgro e Agritec): chave e segredo do aplicativo criado em
+      # https://www.agroapi.cnptia.embrapa.br/portal/ (assinatura das duas APIs). Sem eles, as páginas
+      # informam que a integração não está configurada.
+      - key: EMBRAPA_CONSUMER_KEY
+        sync: false
+      - key: EMBRAPA_CONSUMER_SECRET
+        sync: false
