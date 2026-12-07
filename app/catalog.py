@@ -35,12 +35,12 @@ def variety_from_class(label: str) -> str | None:
 MILD_ANOMALIES = ("maturacao_desigual", "baga_irregular", "mancha_leve")
 SEVERE_ANOMALIES = ("podridao", "baga_murcha", "lesao")
 ANOMALY_TEXT = {
-    "maturacao_desigual": ("Maturação desigual", "Coloração irregular em parte das bagas — acompanhar a evolução da maturação no talhão."),
+    "maturacao_desigual": ("Maturação desigual", "Coloração irregular em parte das bagas. Acompanhe a evolução da maturação no talhão."),
     "baga_irregular": ("Bagas irregulares", "Presença de bagas menores que o padrão (possível desavinho). Recomenda-se monitorar nas próximas leituras."),
     "mancha_leve": ("Manchas leves", "Pequenas manchas superficiais em algumas bagas. Situação a ser acompanhada."),
-    "podridao": ("Sinais de podridão", "Bagas com aspecto visual compatível com podridão. Recomenda-se inspeção em campo por um responsável técnico."),
-    "baga_murcha": ("Bagas desidratadas", "Bagas murchas/desidratadas em região do cacho. Verificar irrigação e exposição solar."),
-    "lesao": ("Lesões visíveis", "Manchas escuras e rachaduras em várias bagas — possível doença fúngica ou dano mecânico. Avaliação agronômica recomendada."),
+    "podridao": ("Sinais de podridão", "Bagas com aparência de podridão. Recomenda-se que um agrônomo examine o cacho no campo."),
+    "baga_murcha": ("Bagas desidratadas", "Bagas murchas ou desidratadas em parte do cacho. Verifique a irrigação e a exposição ao sol."),
+    "lesao": ("Lesões visíveis", "Manchas escuras e rachaduras em várias bagas, o que pode ser doença causada por fungos ou dano mecânico. Recomenda-se a avaliação de um agrônomo."),
 }
 # Termos de busca no livro de uva do RespondeAgro (Embrapa) para cada anomalia detectada.
 # São apenas consultas: o conteúdo exibido vem sempre da API, nunca deste arquivo.

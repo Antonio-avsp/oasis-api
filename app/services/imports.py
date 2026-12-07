@@ -51,7 +51,7 @@ ALIASES = {
     "cachos": "clusters_detected", "cachos_detectados": "clusters_detected", "modelo": "model_version",
     "codigo": "id", "nome": "name", "bloco": "block", "talhao": "block", "localizacao": "location", "local": "location",
     "lat": "latitude", "lng": "longitude", "lon": "longitude", "long": "longitude",
-    "dispositivo": "device", "intervalo": "capture_interval_min", "intervalo_captura": "capture_interval_min", "instalado_em": "installed_at", "instalacao": "installed_at",
+    "dispositivo": "device", "versao_software": "firmware", "versao": "firmware", "intervalo": "capture_interval_min", "intervalo_captura": "capture_interval_min", "instalado_em": "installed_at", "instalacao": "installed_at",
     "medido_em": "measured_at", "data_medicao": "measured_at", "measuredat": "measured_at",
     "temperatura": "temperature_c", "temperatura_c": "temperature_c", "temp": "temperature_c",
     "umidade": "humidity_pct", "umidade_ar": "humidity_pct", "umidade_pct": "humidity_pct",
@@ -390,7 +390,7 @@ def analyze_file(db: Session, kind: str, filename: str, data: bytes, organizatio
     result.columns = columns
     missing = [c for c in REQUIRED[kind] if c not in columns]
     if missing:
-        raise ImportError_(f"Colunas obrigatórias ausentes: {', '.join(missing)}. Baixe o modelo para ver o formato esperado.")
+        raise ImportError_(f"Faltam colunas obrigatórias na planilha: {', '.join(PT_NAME.get(c, c) for c in missing)}. Baixe o modelo para ver o formato.")
     ctx = _context(db, organization_id)
     validator = VALIDATORS[kind]
     accepted: list[tuple[tuple, dict]] = []
@@ -474,5 +474,17 @@ def persist(db: Session, result: ImportResult, on_duplicate: str, user_id: int |
     return inserted, updated
 
 
+# Nome em português de cada coluna, usado no modelo de planilha e nas mensagens. Todos voltam ao nome interno por ALIASES.
+PT_NAME = {
+    "sensor_id": "sensor", "captured_at": "data_hora", "variety_id": "variedade", "quality": "qualidade", "confidence": "confianca",
+    "maturation": "maturacao", "classification": "classificacao", "visual_condition": "condicao_visual", "observations": "observacoes",
+    "clusters_detected": "cachos", "model_version": "modelo", "id": "codigo", "name": "nome", "block": "bloco", "location": "localizacao",
+    "latitude": "latitude", "longitude": "longitude", "device": "dispositivo", "firmware": "versao_software", "capture_interval_min": "intervalo",
+    "installed_at": "instalado_em", "measured_at": "medido_em", "temperature_c": "temperatura", "humidity_pct": "umidade",
+    "luminosity_lux": "luminosidade", "soil_moisture_pct": "umidade_solo",
+}
+
+
 def template_csv(kind: str) -> str:
-    return ";".join(TEMPLATES[kind]) + "\n"
+    """Modelo de planilha com os cabeçalhos em português (aceitos de volta pela importação)."""
+    return ";".join(PT_NAME[c] for c in TEMPLATES[kind] if c != "model_version") + "\n"

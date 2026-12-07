@@ -53,9 +53,10 @@ FORMATS = {
     "TIFF": "TIFF",
 }
 ACCEPTED_FORMATS = list(dict.fromkeys(FORMATS.values()))
-REJECTED = {
-    "GIF": "GIF tem no máximo 256 cores, o que distorce a análise de cor dos cachos. Envie a foto original em JPEG, PNG, WEBP ou HEIC.",
-}
+# Nomes exibidos ao usuário nas mensagens (as extensões que ele conhece).
+FORMAT_NAMES = ["JPG", "JPEG", "PNG", "WEBP", "HEIC", "HEIF", "AVIF", "BMP", "TIFF"]
+# GIF é recusado: tem no máximo 256 cores, o que distorce a análise de cor dos cachos.
+REJECTED = {"GIF"}
 
 
 class InvalidImage(ValueError):
@@ -63,7 +64,7 @@ class InvalidImage(ValueError):
 
 
 def _accepted_text() -> str:
-    names = ACCEPTED_FORMATS if HEIF_SUPPORTED else [n for n in ACCEPTED_FORMATS if n != "HEIC/HEIF"]
+    names = FORMAT_NAMES if HEIF_SUPPORTED else [n for n in FORMAT_NAMES if n not in {"HEIC", "HEIF"}]
     return ", ".join(names[:-1]) + " ou " + names[-1]
 
 
@@ -100,13 +101,11 @@ def load_image(data: bytes) -> Image.Image:
     try:
         img = Image.open(io.BytesIO(data))
         fmt = img.format or ""
-        if fmt in REJECTED:
-            raise InvalidImage(REJECTED[fmt])
-        if fmt not in FORMATS:
-            raise InvalidImage(f"Formato não suportado ({fmt or 'desconhecido'}). Envie {_accepted_text()}.")
+        if fmt in REJECTED or fmt not in FORMATS:
+            raise InvalidImage(f"Este formato de imagem não é aceito. Envie a foto em {_accepted_text()}.")
         width, height = img.size
         if min(width, height) < MIN_SIDE:
-            raise InvalidImage(f"Imagem pequena demais ({width} × {height} px). Envie uma foto com pelo menos {MIN_SIDE} px no menor lado.")
+            raise InvalidImage(f"A foto é pequena demais ({width} × {height} pixels). Envie uma foto maior, com pelo menos {MIN_SIDE} pixels de lado.")
         scale = MAX_SIDE / max(width, height)
         if fmt == "JPEG" and scale < 1:
             img.draft("RGB", (max(1, int(width * scale)), max(1, int(height * scale))))
@@ -114,9 +113,9 @@ def load_image(data: bytes) -> Image.Image:
     except InvalidImage:
         raise
     except Image.DecompressionBombError as exc:
-        raise InvalidImage("A imagem tem resolução grande demais (limite de 40 megapixels).") from exc
+        raise InvalidImage("A foto tem resolução grande demais. Envie uma foto de até 40 megapixels.") from exc
     except (OSError, SyntaxError, ValueError) as exc:
-        raise InvalidImage("O arquivo não é uma imagem válida ou está corrompido.") from exc
+        raise InvalidImage(f"Não conseguimos abrir este arquivo como foto. Ele pode estar danificado. Envie uma foto em {_accepted_text()}.") from exc
     img = _to_rgb(ImageOps.exif_transpose(img))
     img.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
     return img

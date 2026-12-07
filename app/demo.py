@@ -51,7 +51,7 @@ def seed_demo(db: Session, days: int = 30, interval_min: int = 120) -> int:
     created = 0
     for sid, name, variety, p_boa, p_crit in DEMO_SENSORS:
         sensor = Sensor(
-            id=sid, name=name, block="Demonstração", location="Dados sintéticos — sem localização real",
+            id=sid, name=name, block="Demonstração", location="Dados fictícios, sem localização real",
             variety_id=variety, device="Demonstração", capture_interval_min=interval_min, active=True,
             organization_id=default_organization(db).id,
         )

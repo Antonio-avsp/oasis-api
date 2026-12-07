@@ -99,7 +99,7 @@ def embrapa_questions(
 def embrapa_question(doc_id: str = Path(max_length=48), em: EmbrapaService = Depends(get_embrapa)):
     item = em.question(doc_id)
     if item is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pergunta não encontrada no RespondeAgro.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pergunta não encontrada.")
     return item
 
 

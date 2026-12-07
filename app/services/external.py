@@ -8,6 +8,8 @@ com várias instâncias da API, cada uma mantém o seu.
 
 from __future__ import annotations
 
+import logging
+
 import threading
 import time
 from collections import OrderedDict, defaultdict, deque
@@ -22,10 +24,13 @@ USER_AGENT = f"OASIS-API/{__version__} (+https://github.com/Antonio-avsp/oasis-a
 class ExternalServiceError(Exception):
     """Falha ao consultar um serviço externo. `status_code` é o que a API OASIS devolve ao cliente."""
 
-    def __init__(self, message: str, status_code: int = 502):
+    def __init__(self, message: str, status_code: int = 502, technical: str | None = None):
         super().__init__(message)
-        self.message = message
+        self.message = message  # texto simples, exibido ao usuário
         self.status_code = status_code
+        self.technical = technical  # detalhe para a equipe técnica: vai só para o log do servidor
+        if technical:
+            logging.getLogger("oasis.external").warning("%s", technical)
 
 
 @dataclass
