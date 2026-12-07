@@ -21,19 +21,65 @@ from pathlib import Path
 from typing import Protocol
 
 import httpx
+import numpy as np
 from PIL import Image, ImageOps
 
 from ..config import get_settings
 from .s3 import S3Client, S3Error
 
+try:  # HEIC/HEIF (fotos do iPhone e de vários Android); sem a biblioteca, o formato é recusado com aviso claro
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+    HEIF_SUPPORTED = True
+except ImportError:  # pragma: no cover - a dependência faz parte do requirements.txt
+    HEIF_SUPPORTED = False
+
 MAX_SIDE = 1600
 THUMB_SIDE = 360
+MIN_SIDE = 64  # abaixo disso não há detalhe suficiente para localizar um cacho
 
 Image.MAX_IMAGE_PIXELS = 40_000_000  # protege contra "bombas" de descompressão
+
+# Formatos aceitos, identificados pelo conteúdo do arquivo (assinatura), nunca pela extensão ou pelo Content-Type.
+# Nome do Pillow → nome exibido. Todos são convertidos para RGB, orientados pelo EXIF e regravados em JPEG.
+FORMATS = {
+    "JPEG": "JPEG",
+    "PNG": "PNG",
+    "WEBP": "WEBP",
+    "HEIF": "HEIC/HEIF",
+    "AVIF": "AVIF",
+    "BMP": "BMP",
+    "TIFF": "TIFF",
+}
+ACCEPTED_FORMATS = list(dict.fromkeys(FORMATS.values()))
+REJECTED = {
+    "GIF": "GIF tem no máximo 256 cores, o que distorce a análise de cor dos cachos. Envie a foto original em JPEG, PNG, WEBP ou HEIC.",
+}
 
 
 class InvalidImage(ValueError):
     pass
+
+
+def _accepted_text() -> str:
+    names = ACCEPTED_FORMATS if HEIF_SUPPORTED else [n for n in ACCEPTED_FORMATS if n != "HEIC/HEIF"]
+    return ", ".join(names[:-1]) + " ou " + names[-1]
+
+
+def _to_rgb(img: Image.Image) -> Image.Image:
+    """Converte qualquer modo de cor para RGB de 8 bits, sem saturar imagens de 16 bits nem escurecer a transparência."""
+    if img.mode in {"I;16", "I;16L", "I;16B", "I;16N", "I", "F"}:  # TIFF/PNG de 16 bits ou ponto flutuante (tons de cinza)
+        arr = np.asarray(img, dtype=np.float32)
+        lo, hi = float(arr.min()), float(arr.max())
+        arr = (arr - lo) * (255.0 / (hi - lo)) if hi > lo else np.zeros_like(arr)
+        return Image.fromarray(arr.astype(np.uint8), "L").convert("RGB")
+    if img.mode in {"RGBA", "LA", "PA"} or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        background = Image.new("RGB", rgba.size, (255, 255, 255))  # fundo branco nas áreas transparentes
+        background.paste(rgba, mask=rgba.getchannel("A"))
+        return background
+    return img.convert("RGB")
 
 
 class StorageError(RuntimeError):
@@ -47,19 +93,31 @@ def load_image(data: bytes) -> Image.Image:
     Fotos de celular têm 12 MP ou mais; decodificá-las inteiras custa cerca de 36 MB por cópia e várias centenas
     de MB durante a análise. JPEGs são decodificados direto em escala reduzida (`draft`), o que economiza
     memória e CPU, e o resultado é igual ao da imagem que fica armazenada.
+
+    Aceita JPEG, PNG, WEBP, HEIC/HEIF, AVIF, BMP e TIFF (em arquivos com várias páginas ou quadros, usa o
+    primeiro). O formato é identificado pela assinatura do conteúdo; a extensão do nome é ignorada.
     """
     try:
         img = Image.open(io.BytesIO(data))
-        if img.format not in {"JPEG", "PNG", "WEBP"}:
-            raise InvalidImage("Formato não suportado. Envie JPEG, PNG ou WEBP.")
+        fmt = img.format or ""
+        if fmt in REJECTED:
+            raise InvalidImage(REJECTED[fmt])
+        if fmt not in FORMATS:
+            raise InvalidImage(f"Formato não suportado ({fmt or 'desconhecido'}). Envie {_accepted_text()}.")
         width, height = img.size
+        if min(width, height) < MIN_SIDE:
+            raise InvalidImage(f"Imagem pequena demais ({width} × {height} px). Envie uma foto com pelo menos {MIN_SIDE} px no menor lado.")
         scale = MAX_SIDE / max(width, height)
-        if img.format == "JPEG" and scale < 1:
+        if fmt == "JPEG" and scale < 1:
             img.draft("RGB", (max(1, int(width * scale)), max(1, int(height * scale))))
         img.load()
-    except (Image.DecompressionBombError, OSError, SyntaxError) as exc:
-        raise InvalidImage("Arquivo não é uma imagem válida ou é grande demais.") from exc
-    img = ImageOps.exif_transpose(img).convert("RGB")
+    except InvalidImage:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise InvalidImage("A imagem tem resolução grande demais (limite de 40 megapixels).") from exc
+    except (OSError, SyntaxError, ValueError) as exc:
+        raise InvalidImage("O arquivo não é uma imagem válida ou está corrompido.") from exc
+    img = _to_rgb(ImageOps.exif_transpose(img))
     img.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
     return img
 

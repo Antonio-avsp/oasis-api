@@ -27,14 +27,13 @@ from ..services.detector import ColorDetector, OnnxVarietyClassifier, OnnxYoloDe
 from ..services.model_card import ClassificationMetrics
 from ..services.readings import persist_reading, to_reading_out
 from ..services.analysis_queue import AnalysisBusy, run_limited
-from ..services.storage import InvalidImage, StorageError, delete_images, load_image, save_image
+from ..services.storage import ACCEPTED_FORMATS, InvalidImage, StorageError, delete_images, load_image, save_image
 from ..services.timeutil import as_utc, utcnow
 from .sensors import apply_device_status, authorize_device_or_user, get_sensor_or_404
 
 router = APIRouter(tags=["Ingestão"])
 log = logging.getLogger("oasis.ingest")
 
-ACCEPTED_FORMATS = ["JPEG", "PNG", "WEBP"]
 VARIETY_NAME = {v["id"]: v["name"] for v in VARIETIES}
 
 
