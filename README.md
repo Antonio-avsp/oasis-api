@@ -15,7 +15,7 @@ Projeto Integrador **“Inteligência de Dados no Vale do São Francisco”**
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Render-2496ED?logo=docker&logoColor=white)
 
-[**Sistema publicado**](https://oasis-painel-lilac.vercel.app) ·
+[**Sistema publicado**](https://oasis-br.vercel.app) ·
 [**Saúde da API**](https://oasis-api-apw0.onrender.com/health) ·
 [Painel (frontend)](https://github.com/Antonio-avsp/oasis-painel) ·
 [Banco de dados](https://github.com/Antonio-avsp/oasis-banco) ·
@@ -374,7 +374,7 @@ Sistema publicado em nuvem pública, com vários provedores (multicloud), todos 
 
 | O quê | Endereço |
 | --- | --- |
-| Sistema (painel) | https://oasis-painel-lilac.vercel.app |
+| Sistema (painel) | https://oasis-br.vercel.app |
 | API | https://oasis-api-apw0.onrender.com |
 | Saúde | https://oasis-api-apw0.onrender.com/health |
 
