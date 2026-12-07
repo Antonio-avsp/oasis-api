@@ -64,7 +64,7 @@ def test_login_valido_cria_sessao_com_perfil_organizacao_e_permissoes(client, ce
     ok = client.post(f"{API}/auth/login", json={"email": "gestora@seguranca.example", "password": SENHA})
     assert ok.status_code == 200, ok.text
     user = ok.json()["user"]
-    assert user["role"] == "gestor" and user["organizationName"] == "Exportadora Teste A" and user["roleLabel"] == "Exportadora (gestor)"
+    assert user["role"] == "gestor" and user["organizationName"] == "Exportadora Teste A" and user["roleLabel"] == "Gestor da empresa"
     assert user["permissions"]["sensores"] == "CRUD" and user["permissions"]["usuarios"] == ""
     me = client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {ok.json()['accessToken']}"})
     assert me.status_code == 200 and me.json()["email"] == "gestora@seguranca.example"

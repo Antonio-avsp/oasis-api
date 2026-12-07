@@ -26,7 +26,7 @@ from .services.audit import audit
 
 ROLE_LABEL = {
     "admin": "Administrador",
-    "gestor": "Exportadora (gestor)",
+    "gestor": "Gestor da empresa",
     "operador": "Operador de campo e logística",
 }
 
@@ -36,32 +36,32 @@ ACTION_LABEL = {"C": "criar", "R": "consultar", "U": "atualizar", "D": "excluir"
 MATRIX: dict[str, tuple[str, dict[str, str], dict[str, str]]] = {
     "usuarios": ("Usuários", {"admin": "CRUD"}, {}),
     "organizacoes": (
-        "Organizações (exportadoras)",
+        "Empresas",
         {"admin": "CRUD", "gestor": "R", "operador": "R"},
-        {"gestor": "própria", "operador": "própria"},
+        {"gestor": "a própria", "operador": "a própria"},
     ),
     "sensores": (
-        "Sensores IoT",
+        "Sensores",
         {"admin": "CRUD", "gestor": "CRUD", "operador": "R"},
-        {"gestor": "própria organização", "operador": "própria organização"},
+        {"gestor": "própria empresa", "operador": "própria empresa"},
     ),
     "leituras": (
-        "Análises de qualidade (fotos, histórico e indicadores)",
+        "Análises das fotos, histórico e indicadores",
         {"admin": "CRD", "gestor": "CRD", "operador": "CR"},
-        {"gestor": "própria organização", "operador": "própria organização"},
+        {"gestor": "própria empresa", "operador": "própria empresa"},
     ),
     "medicoes": (
-        "Dados climáticos (temperatura, umidade, luz, solo)",
+        "Clima (temperatura, umidade, luz e solo)",
         {"admin": "CR", "gestor": "CR", "operador": "CR"},
-        {"gestor": "própria organização", "operador": "própria organização"},
+        {"gestor": "própria empresa", "operador": "própria empresa"},
     ),
     "importacoes": (
-        "Importação de dados",
+        "Importação de planilhas",
         {"admin": "CR", "gestor": "CR"},
-        {"gestor": "própria organização"},
+        {"gestor": "própria empresa"},
     ),
-    "auditoria": ("Auditoria", {"admin": "R"}, {}),
-    "sistema": ("Configurações e estado do sistema", {"admin": "R"}, {}),
+    "auditoria": ("Registro de atividades", {"admin": "R"}, {}),
+    "sistema": ("Situação do sistema", {"admin": "R"}, {}),
 }
 
 
