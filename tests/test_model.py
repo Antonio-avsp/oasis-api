@@ -22,7 +22,7 @@ def test_model_info_requires_login_and_describes_color_detector(client, operador
     kinds = {c["name"]: c["kind"] for c in info["classes"]}
     assert kinds["syrah"] == "variedade" and kinds["mancha_leve"] == "anomalia_leve" and kinds["podridao"] == "anomalia_grave"
     assert "lesao" not in kinds  # a análise de cor não detecta lesões: só as classes que o detector produz
-    assert info["maxUploadMb"] == 8 and info["acceptedFormats"] == ["JPEG", "PNG", "WEBP"] and info["timeoutSeconds"] == 30
+    assert info["maxUploadMb"] == 8 and info["acceptedFormats"] == ["JPEG", "PNG", "WEBP", "HEIC/HEIF", "AVIF", "BMP", "TIFF"] and info["timeoutSeconds"] == 30
     assert any("Nenhum modelo YOLO foi encontrado" in t for t in info["limitations"])
     assert any("WGISD" in t for t in info["limitations"])  # limitação medida com fotos reais
     assert info["card"] is None
