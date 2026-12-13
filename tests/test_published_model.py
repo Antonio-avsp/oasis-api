@@ -1,4 +1,4 @@
-"""Modelo publicado em models/ (YOLO26n treinado com o Embrapa WGISD) com uma foto real do teste oficial."""
+"""Modelo publicado em models/ (YOLO26n, Embrapa WGISD + Grapevine Bunch Detection) com fotos reais dos testes oficiais."""
 
 from pathlib import Path
 
@@ -16,6 +16,7 @@ pytest.importorskip("onnxruntime")
 pytestmark = pytest.mark.skipif(not BUNDLED_MODEL.exists(), reason="modelo ainda não publicado em models/")
 
 FIXTURE = Path(__file__).parent / "fixtures" / "wgisd" / "SYH_2017-04-27_1318.jpg"
+CLOSE_UP = Path(__file__).parent / "fixtures" / "gbd" / "gbd_IMG_20220811_110348.jpg"  # foto de perto, como as do painel
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +27,8 @@ def published():
 def test_published_card_matches_weights_and_describes_real_data():
     card = load_model_card(BUNDLED_MODEL)  # confere o SHA-256 do .onnx
     assert card.task == "deteccao_cachos" and card.classes == ["cacho"]
-    assert card.dataset.name == "Embrapa WGISD" and card.dataset.images["test"] == 58 and card.dataset.license.startswith("CC BY-NC")
+    assert card.dataset.name == "Embrapa WGISD + Grapevine Bunch Detection" and card.dataset.images["test"] == 243
+    assert card.dataset.license.startswith("CC BY-NC") and card.pretrained  # vale a licença mais restritiva (WGISD)
     assert {"val", "test"} <= set(card.metrics) and 0 < card.confidence_threshold < 1
     assert card.color_thresholds is not None and card.color_thresholds.report == "ml/reports/calibracao_cor.json"
 
@@ -43,6 +45,17 @@ def test_published_model_finds_the_annotated_clusters_of_a_real_test_photo(publi
     assert len(found) <= len(truth) + 4  # poucas detecções além dos cachos anotados
 
 
+def test_published_model_finds_the_cluster_in_a_close_up_photo(published):
+    """O modelo 1.0.0 (só WGISD) achava 8,6% dos cachos em fotos de perto; o publicado precisa achar este."""
+    from PIL import Image
+
+    img = Image.open(CLOSE_UP).convert("RGB")
+    found = published.predict(img)
+    (truth,) = read_ground_truth(CLOSE_UP.with_suffix(".txt"))
+    assert len(found) == 1, f"{len(found)} caixas (esperado 1 cacho)"
+    assert iou_xywh(truth, found[0].box) >= 0.7 and found[0].confidence >= 0.5
+
+
 def test_ingest_with_the_published_model(client, admin_headers, monkeypatch, published):
     body = {"id": "YO-01", "name": "Câmera Syrah", "block": "Talhão Syrah", "location": "Fileira 2", "varietyId": "syrah", "device": "ESP32-CAM", "captureIntervalMin": 60}
     assert client.post(f"{API}/sensors", json=body, headers=admin_headers).status_code == 201
@@ -55,7 +68,7 @@ def test_ingest_with_the_published_model(client, admin_headers, monkeypatch, pub
     assert r["clustersDetected"] >= 5 and r["confidence"] >= published.confidence
     assert all(d["label"] == "syrah" for d in r["detections"] if d["kind"] == "cacho")  # variedade do talhão
     info = client.get(f"{API}/analysis/model", headers=admin_headers).json()
-    assert info["detector"] == "yolo" and info["card"]["dataset"]["name"] == "Embrapa WGISD"
+    assert info["detector"] == "yolo" and info["card"]["dataset"]["name"].startswith("Embrapa WGISD")
     assert {c["kind"] for c in info["components"]} == {"modelo", "cadastro", "regra"}
     assert info["classes"][0] == {"name": "cacho", "label": "Cacho de uva", "kind": "cacho", "source": "modelo"}
     assert any(m["split"] == "teste" for m in info["card"]["metrics"])
