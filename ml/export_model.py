@@ -199,7 +199,7 @@ def main() -> None:
         "input_size": imgsz,
         "classes": classes,
         "confidence_threshold": 0.25,  # provisório; substituído pelo limiar escolhido na validação
-        "iou_threshold": float(train_args.get("iou", 0.7)),
+        "iou_threshold": float(train_args.get("iou") or 0.7),  # versões novas do Ultralytics gravam iou: null
         "trained_at": datetime.fromtimestamp(best_pt.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds"),
         "training": {},
         "metrics": {},
