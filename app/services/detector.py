@@ -314,14 +314,43 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou: float) -> list[int]:
     return keep
 
 
+# Uma caixa com pelo menos esta fração da área dentro de outra caixa, de confiança maior, é um fragmento do mesmo
+# cacho (ou um cacho dentro de outro) e é descartada. Medido no teste oficial do WGISD com o modelo 1.0.0:
+# precisão 78,6% → 84,4% e F1 0,762 → 0,782, com recall 73,9% → 72,9% (ml/reports/oasis-cachos/aninhadas.json).
+NESTED_CONTAINMENT = 0.85
+
+
+def suppress_nested(boxes: np.ndarray, scores: np.ndarray, order: np.ndarray, containment: float = NESTED_CONTAINMENT) -> np.ndarray:
+    """
+    Remove caixas (x1, y1, x2, y2) quase inteiras dentro de outra de confiança maior. O NMS por IoU não pega esse
+    caso: uma caixa pequena dentro de uma grande tem IoU baixo, mas é o mesmo cacho visto em pedaços.
+    `order` já vem em ordem decrescente de confiança; devolve os índices mantidos, na mesma ordem.
+    """
+    kept: list[int] = []
+    for k in order:
+        b = boxes[k]
+        area = max(float((b[2] - b[0]) * (b[3] - b[1])), 1e-9)
+        nested = False
+        for j in kept:
+            a = boxes[j]
+            inter = max(0.0, min(b[2], a[2]) - max(b[0], a[0])) * max(0.0, min(b[3], a[3]) - max(b[1], a[1]))
+            if inter / area >= containment and scores[j] >= scores[k]:
+                nested = True
+                break
+        if not nested:
+            kept.append(int(k))
+    return np.array(kept, dtype=int)
+
+
 def decode_yolo_output(
     output: np.ndarray, classes: list[str], *, ratio: float, left: int, top: int, image_size: tuple[int, int],
-    confidence: float, iou: float, max_det: int = 300, end2end: bool | None = None,
+    confidence: float, iou: float, max_det: int = 300, end2end: bool | None = None, containment: float | None = NESTED_CONTAINMENT,
 ) -> list[RawDetection]:
     """
     Saída do YOLO exportado → detecções OASIS (canto superior esquerdo, normalizadas pela imagem original).
     Aceita os dois formatos do Ultralytics: o bruto (1, 4 + classes, âncoras), que precisa de NMS, e o
-    ponta a ponta (1, detecções, 6) = x1, y1, x2, y2, confiança, classe, já sem sobreposições.
+    ponta a ponta (1, detecções, 6) = x1, y1, x2, y2, confiança, classe.
+    Nos dois casos, caixas quase inteiras dentro de outra mais confiável são descartadas (`suppress_nested`).
     """
     pred = np.asarray(output, dtype=np.float32)[0]
     if pred.ndim != 2:
@@ -348,9 +377,12 @@ def decode_yolo_output(
             idx = candidates[cls[candidates] == c]
             keep_list += [int(idx[k]) for k in nms(boxes[idx], scores[idx], iou)]
         keep = np.array(sorted(keep_list, key=lambda k: -scores[k]), dtype=int)
+    ordered = keep[np.argsort(-scores[keep], kind="stable")] if keep.size else keep
+    if containment is not None and ordered.size:
+        ordered = suppress_nested(boxes, scores, ordered, containment)
     W, H = image_size
     dets: list[RawDetection] = []
-    for k in keep[np.argsort(-scores[keep])][:max_det] if keep.size else []:
+    for k in ordered[:max_det]:
         if not 0 <= cls[k] < len(classes):
             continue
         x0 = float(np.clip((boxes[k, 0] - left) / ratio, 0, W)) / W

@@ -41,7 +41,7 @@ Este repositório reúne o **backend** da solução e tudo o que roda fora do na
 
 | | |
 | --- | --- |
-| **0,830** de mAP50 | na localização de cachos, no conjunto de teste oficial do Embrapa WGISD |
+| **0,839** de mAP50 | na localização de cachos, no teste oficial do Embrapa WGISD (e **0,951** em fotos de perto) |
 | **98,3%** de acerto | na variedade pela foto (57 de 58 fotos de teste) |
 | **75% → 1,4%** | de falsos alarmes da análise de cor após calibração com fotos reais |
 | **59 ms** por foto | de inferência em CPU, sem PyTorch na imagem de produção |
@@ -117,7 +117,7 @@ Os modelos foram treinados com o **Embrapa WGISD** — 300 fotografias reais de 
 
 | Modelo | Tarefa | Arquitetura | Resultado no teste |
 | --- | --- | --- | --- |
-| [`models/oasis-cachos.onnx`](models/oasis-cachos.json) | Localizar cachos de uva | YOLO26n (2,4 M parâmetros) | mAP50 **0,830** · precisão 78,6% · recall 73,9% |
+| [`models/oasis-cachos.onnx`](models/oasis-cachos.json) | Localizar cachos de uva | YOLO26n (2,4 M parâmetros), versão 2.0.0 | WGISD: mAP50 **0,839** · F1 80,4% · fotos de perto: mAP50 **0,951** · recall 91% |
 | [`models/oasis-variedades.onnx`](models/oasis-variedades.json) | Prever a variedade (5 do WGISD) | YOLO26n-cls | **98,3%** por foto · 93,7% por cacho |
 | Análise de cor (regra) | Manchas, mofo e bagas fora de cor | HSV dentro de cada cacho | falso alarme de **1,4%** em cachos sadios |
 

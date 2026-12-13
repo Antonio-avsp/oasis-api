@@ -1,22 +1,22 @@
 {
   "name": "OASIS Cachos",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "task": "deteccao_cachos",
   "architecture": "YOLO26n",
-  "framework": "Ultralytics 8.4.202 · PyTorch 2.15.0 → ONNX (opset 17) · ONNX Runtime 1.31.1",
+  "framework": "Ultralytics 8.4.228 · PyTorch 2.15.0 → ONNX (opset 17) · ONNX Runtime 1.32.0",
   "input_size": 640,
   "classes": [
     "cacho"
   ],
-  "confidence_threshold": 0.29,
+  "confidence_threshold": 0.2,
   "iou_threshold": 0.7,
-  "trained_at": "2026-11-05T17:33:40+00:00",
+  "trained_at": "2026-12-07T03:12:06+00:00",
   "training": {
-    "pesos_iniciais": "yolo26n.yaml",
-    "epocas_solicitadas": 150,
-    "epocas_executadas": 150,
-    "melhor_epoca": 127,
-    "paciencia": 40,
+    "pesos_iniciais": "yolo26n.pt",
+    "epocas_solicitadas": 60,
+    "epocas_executadas": 60,
+    "melhor_epoca": 49,
+    "paciencia": 20,
     "imgsz": 640,
     "batch": 16,
     "otimizador": "auto",
@@ -36,79 +36,80 @@
       "mixup": 0.0,
       "close_mosaic": 10
     },
-    "dispositivo": "cpu",
+    "dispositivo": "",
     "metricas_ultralytics_teste": {
-      "precision": 0.8492,
-      "recall": 0.7486,
-      "f1": 0.7957,
-      "map50": 0.852,
-      "map50_95": 0.4937
+      "precision": 0.8679,
+      "recall": 0.8273,
+      "f1": 0.8471,
+      "map50": 0.901,
+      "map50_95": 0.5777
     }
   },
   "metrics": {
     "val": {
       "split": "validação",
-      "images": 37,
-      "instances": 512,
-      "precision": 0.7672,
-      "recall": 0.7402,
-      "f1": 0.7535,
-      "map50": 0.8075,
-      "map50_95": 0.4735,
-      "confidence": 0.29
+      "images": 215,
+      "instances": 722,
+      "precision": 0.8146,
+      "recall": 0.8518,
+      "f1": 0.8328,
+      "map50": 0.8763,
+      "map50_95": 0.5722,
+      "confidence": 0.2
     },
     "test": {
       "split": "teste",
-      "images": 58,
-      "instances": 850,
-      "precision": 0.786,
-      "recall": 0.7388,
-      "f1": 0.7617,
-      "map50": 0.83,
-      "map50_95": 0.4807,
-      "confidence": 0.29
+      "images": 243,
+      "instances": 1071,
+      "precision": 0.8229,
+      "recall": 0.8329,
+      "f1": 0.8278,
+      "map50": 0.8637,
+      "map50_95": 0.5634,
+      "confidence": 0.2
     }
   },
   "dataset": {
-    "name": "Embrapa WGISD",
+    "name": "Embrapa WGISD + Grapevine Bunch Detection",
     "source_url": "https://github.com/thsant/wgisd",
-    "version": "6910edc5ae3aae8c20062941b1641821f0c30127",
+    "version": "WGISD 6910edc5ae · GBD doi:10.5281/zenodo.7717055",
     "license": "CC BY-NC-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
-    "institution": "Embrapa Informática Agropecuária",
-    "description": "Fotografias de campo de cachos de uva para vinho com caixas anotadas manualmente (Wine Grape Instance Segmentation Dataset).",
+    "institution": "Embrapa Informática Agropecuária e INESC TEC",
+    "description": "Fotografias reais de cachos de uva com caixas anotadas manualmente: fileiras inteiras do vinhedo (Embrapa WGISD, CC BY-NC-SA 4.0) e fotos de celular de perto, com um ou poucos cachos (Grapevine Bunch Detection, Zenodo doi:10.5281/zenodo.7717055, CC BY 4.0).",
     "images": {
-      "train": 205,
-      "val": 37,
-      "test": 58,
-      "total": 300
+      "train": 746,
+      "val": 215,
+      "test": 243,
+      "total": 1204
     },
     "instances": {
-      "train": 3067,
-      "val": 512,
-      "test": 850,
-      "total": 4429
+      "train": 3692,
+      "val": 722,
+      "test": 1071,
+      "total": 5485
     },
     "varieties": [
       "Cabernet Franc",
       "Cabernet Sauvignon",
       "Chardonnay",
       "Sauvignon Blanc",
-      "Syrah"
+      "Syrah",
+      "não informadas (GBD)"
     ],
-    "capture": "Vinícola Guaspari, Espírito Santo do Pinhal-SP · 27/04/2017 (Syrah) e 27/04/2018 · Canon EOS REBEL T3i e Motorola Moto Z2 Play"
+    "capture": "WGISD: Vinícola Guaspari, Espírito Santo do Pinhal-SP · 27/04/2017 (Syrah) e 27/04/2018 · Canon EOS REBEL T3i e Motorola Moto Z2 Play. GBD: fotos de celular (720 × 540) em 21/07 e 11/08/2022."
   },
-  "sha256": "c01ec6e8615fef072da72cd2f3df7cdab19760c1bbf895232fbd1cde2dfe8439",
-  "license": "Uso não comercial, com atribuição: pesos derivados do Embrapa WGISD (CC BY-NC-SA 4.0).",
+  "sha256": "8018bbd5024fe5549845c68f851f7913e5db6352590899c21c3dff77ed332f5b",
+  "license": "Uso não comercial, com atribuição: pesos derivados do Embrapa WGISD (CC BY-NC-SA 4.0) e do Grapevine Bunch Detection (CC BY 4.0).",
   "limitations": [
-    "Treinado somente com as 300 fotos do Embrapa WGISD: uma única propriedade (Vinícola Guaspari, Espírito Santo do Pinhal-SP), duas datas e duas câmeras.",
+    "Treinado com 1204 fotos de duas fontes: Embrapa WGISD (uma propriedade em Espírito Santo do Pinhal-SP, fileiras inteiras) e Grapevine Bunch Detection (fotos de celular de perto). Nenhuma delas é do Vale do São Francisco.",
     "Localiza cachos de uva. Não identifica a variedade nem diagnostica doenças, qualidade ou maturação — esses itens vêm do cadastro do talhão e da análise de cor, que é uma regra, não um modelo treinado.",
     "Ainda não foi avaliado com fotos do Vale do São Francisco nem das câmeras ESP32-CAM da OASIS; o desempenho pode cair até que imagens locais sejam anotadas e incluídas no treino.",
-    "Treinado do zero (sem pesos pré-treinados).",
-    "Detecções com confiança abaixo de 0,29 são descartadas (limiar de maior F1 na validação).",
-    "Uso não comercial: os pesos derivam do WGISD (CC BY-NC-SA 4.0); citar a Embrapa e os autores do dataset."
+    "Treinado por transfer learning a partir de pesos pré-treinados do Ultralytics.",
+    "Detecções com confiança abaixo de 0,20 são descartadas (limiar de maior F1 na validação).",
+    "Uso não comercial: os pesos derivam do WGISD (CC BY-NC-SA 4.0); citar a Embrapa e os autores do dataset e, também, o Grapevine Bunch Detection (doi:10.5281/zenodo.7717055)."
   ],
-  "pretrained": false,
+  "pretrained": true,
   "end2end": true,
   "color_thresholds": {
     "brown_mild": 0.3126,
@@ -118,5 +119,5 @@
     "target_rate": 0.02,
     "report": "ml/reports/calibracao_cor.json"
   },
-  "inference_ms_cpu": 59.0
+  "inference_ms_cpu": 26.8
 }

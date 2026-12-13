@@ -17,10 +17,10 @@ A documentação completa está em [`docs/yolo-embrapa.md`](../docs/yolo-embrapa
 | --- | --- |
 | Modelo | `models/oasis-cachos.onnx` + ficha `models/oasis-cachos.json` (YOLO26n, entrada 640 × 640) |
 | Detecta | **cachos de uva** (classe única `cacho`) |
-| Dados | 300 fotos reais de campo do **Embrapa WGISD** (Embrapa Informática Agropecuária), 4.430 cachos anotados manualmente |
+| Dados | 1.204 fotos reais: **Embrapa WGISD** (300 fotos de fileiras, 4.430 cachos) e **Grapevine Bunch Detection** (Zenodo, CC BY 4.0: 910 fotos de celular de perto, 1.062 cachos), todos anotados manualmente |
 | Variedade | `models/oasis-variedades.onnx` (YOLO26n-cls) classifica cada cacho detectado entre 5 variedades do WGISD. Teste: **98,3% das fotos** e 93,7% dos cachos (`ml/reports/oasis-variedades/avaliacao.json`). |
 | Não faz | não diagnostica doença ou qualidade e não estima maturação: anomalias e maturação vêm da análise de cor dentro de cada cacho detectado. Não reconhece Tempranillo, Touriga Nacional, Chenin Blanc nem Moscato Canelli. |
-| Métricas (teste oficial do WGISD, código da API) | precisão 78,6% · recall 73,9% · F1 76,2% · **mAP50 0,830** · mAP50-95 0,481 · cerca de 59 ms por foto em CPU (`ml/reports/oasis-cachos/avaliacao.json`) |
+| Métricas (código da API, versão 2.0.0) | teste oficial do WGISD: precisão 79,6% · recall 81,3% · F1 80,4% · **mAP50 0,839** · mAP50-95 0,511. Fotos de perto: precisão 93,1% · recall 91,0% · **mAP50 0,951**. Cerca de 27 ms por foto em CPU (`ml/reports/oasis-cachos/avaliacao.json`; comparação com a 1.0.0 em `docs/yolo-embrapa.md`, seção 5.0) |
 | Licença | uso **não comercial**, com atribuição. Os pesos derivam do WGISD (CC BY-NC 4.0 no GitHub e CC BY-NC-SA 4.0 no Zenodo; vale a mais restritiva). |
 
 ## Ambiente
@@ -38,6 +38,8 @@ pip install -r requirements-ml.txt
 python ml/collect_wgisd.py              # baixa o WGISD na versão fixada (≈2,7 GB) e extrai os metadados
 python ml/prepare_dataset.py            # valida, deduplica, mede qualidade, redimensiona e divide
 python ml/calibrate_color.py            # calibra a análise de cor com os cachos reais (ml/reports/calibracao_cor.json)
+python ml/collect_gbd.py                # Grapevine Bunch Detection (Zenodo, ≈670 MB, MD5 conferido): só as 910 fotos originais
+python ml/merge_datasets.py             # ml/datasets/gbd-cachos (teste de fotos de perto) e oasis-cachos-v2 (treino combinado)
 ```
 
 Resultado em `ml/datasets/wgisd-cachos/`, uma pasta ignorada pelo git:
@@ -53,9 +55,12 @@ preparo.json                      relatório: contagens, exclusões, caixas reco
 ## Etapa 2 — treinamento, avaliação e publicação
 
 ```bash
-python ml/train.py                                            # transfer learning a partir de yolo26n.pt (recomendado)
-python ml/train.py --model yolo26n.yaml --epochs 150 --nbs 16 # do zero (como o modelo publicado)
-python ml/export_model.py --run ml/runs/oasis-cachos          # ONNX + ficha + relatórios em ml/reports/oasis-cachos/
+# modelo publicado (2.0.0): transfer learning com o dataset combinado
+python ml/train.py --data ml/datasets/oasis-cachos-v2/data.yaml --epochs 60 --patience 20 --nbs 16 --name oasis-cachos-v2
+python ml/export_model.py --run ml/runs/oasis-cachos-v2 --version 2.0.0   # ONNX + ficha + relatórios em ml/reports/oasis-cachos/
+python ml/evaluate.py --data ml/datasets/gbd-cachos                       # teste só com as fotos de perto
+# histórico (1.0.0): do zero, só com o WGISD
+python ml/train.py --model yolo26n.yaml --epochs 150 --nbs 16
 ```
 
 O `export_model.py` faz quatro coisas:

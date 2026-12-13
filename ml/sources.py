@@ -41,3 +41,20 @@ WGISD_EXPECTED = {"images": 300, "train_images": 242, "test_images": 58}
 def wgisd_file_url(relative_path: str) -> str:
     """Endereço permanente de um arquivo do WGISD na versão fixada."""
     return f"{WGISD_REPO}/blob/{WGISD_COMMIT}/{relative_path}"
+
+
+# Grapevine Bunch Detection Dataset (Isabel Pinheiro, INESC TEC, Portugal), publicado no Zenodo em 22/02/2023:
+# 910 fotografias originais de celular (720 × 540), tiradas a curta distância no vinhedo em 21/07 e 11/08/2022
+# (data no nome dos arquivos), com 1.062 cachos anotados por caixas (formato YOLO, classe única). O arquivo também traz
+# 9.100 cópias geradas por aumento de dados (rotação, ruído, desfoque…); elas NÃO são usadas: o aumento é
+# feito pelo treinamento, e as divisões oficiais (treino/validação/teste) são mantidas.
+# Complementa o WGISD com o enquadramento das fotos enviadas pelo painel: um ou poucos cachos, de perto.
+GBD_RECORD = "7717055"
+GBD_DOI = "10.5281/zenodo.7717055"
+GBD_URL = f"https://zenodo.org/records/{GBD_RECORD}/files/GrapevineBunchDetection.zip?download=1"
+GBD_MD5 = "f1b18442c814ad223f6340d4c43acf2b"
+GBD_LICENSE = "CC BY 4.0"
+GBD_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+GBD_AUTHORS = "Isabel Pinheiro (INESC TEC)"
+GBD_INSTITUTION = "INESC TEC"
+GBD_EXPECTED = {"train": 545, "val": 180, "test": 185}

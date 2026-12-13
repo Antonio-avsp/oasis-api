@@ -12,8 +12,8 @@ Tudo o que aparece aqui está implementado no repositório. Os números vêm dos
 
 ## Resumo
 
-- **Fonte das imagens:** **Embrapa WGISD** (Wine Grape Instance Segmentation Dataset), da Embrapa Informática Agropecuária. São 300 fotografias reais de campo, com 4.430 cachos anotados manualmente por caixas, de cinco variedades. As APIs da AgroAPI que a plataforma já usa (RespondeAgro e Agritec) fornecem texto e dados agronômicos, **não imagens rotuladas**.
-- **Modelo:** **YOLO26n** treinado com o WGISD para **localizar cachos de uva** (classe única `cacho`). Ele é exportado para ONNX e roda na API com o ONNX Runtime. No teste oficial do WGISD, que o modelo nunca viu, atingiu **mAP50 de 0,83**, precisão de 78,6% e recall de 73,9%, com cerca de 60 ms por foto em CPU.
+- **Fonte das imagens:** **Embrapa WGISD** (Wine Grape Instance Segmentation Dataset), da Embrapa Informática Agropecuária: 300 fotografias reais de campo, com 4.430 cachos anotados manualmente por caixas, de cinco variedades. Desde a versão 2.0.0 do modelo, também o **Grapevine Bunch Detection** (Zenodo, CC BY 4.0): 910 fotos originais de celular, tiradas de perto, com 1.062 cachos anotados (seção 5.0). As APIs da AgroAPI que a plataforma já usa (RespondeAgro e Agritec) fornecem texto e dados agronômicos, **não imagens rotuladas**.
+- **Modelo:** **YOLO26n** treinado por transfer learning para **localizar cachos de uva** (classe única `cacho`). Ele é exportado para ONNX e roda na API com o ONNX Runtime. Versão 2.0.0: no teste oficial do WGISD, **mAP50 de 0,839** (antes 0,830) e F1 de 80,4% (antes 76,2%); nas fotos de perto, **mAP50 de 0,951** e recall de 91% (antes 0,071 e 8,6%). Cerca de 27 ms por foto em CPU.
 - **Na aplicação:** a foto enviada vai para `POST /api/v1/ingest`. Lá, o YOLO localiza os cachos. A variedade vem do cadastro do talhão. A análise de cor examina cada cacho e aponta manchas, mofo e bagas fora de cor. O resultado é exibido como **previsão do modelo**, com a origem de cada informação.
 - **Variedade pela foto:** um classificador **YOLO26n-cls** examina cada cacho detectado e prevê a variedade entre as 5 do WGISD. No teste, acertou **98,3% das fotos** (57 de 58) e 93,7% dos cachos (seção 5.5). A variedade oficial da leitura continua sendo a do talhão, e a tela compara as duas.
 - **Limite honesto:** nenhuma fonte da Embrapa acessível traz rótulos de **qualidade, doença ou dano**, então **não foi treinado** um modelo de qualidade. O classificador de variedades só conhece Cabernet Franc, Cabernet Sauvignon, Chardonnay, Sauvignon Blanc e Syrah, e foi treinado com um único vinhedo. A seção 10 traz o plano para o dataset próprio, e as ferramentas desse plano já estão implementadas.
@@ -144,6 +144,36 @@ O relatório e os metadados versionados ficam em `ml/reports/wgisd-cachos/`.
 - **Regras de anotação:** uma caixa justa por cacho visível. Cachos distantes, no fundo, ficam de fora, como no WGISD. Nas anomalias, a caixa cobre o grupo de bagas afetadas. Na dúvida, deixe sem caixa e registre uma observação.
 
 ## 5. Treinamento
+
+### 5.0 Modelo publicado: versão 2.0.0 (dezembro de 2026)
+
+**Problema medido na versão 1.0.0.** Treinado do zero só com o WGISD (fileiras inteiras, dezenas de cachos pequenos, um vinhedo), o modelo falhava nas fotos enviadas pelo painel, que mostram um ou poucos cachos de perto. No teste oficial do Grapevine Bunch Detection (185 fotos de perto), encontrou só **8,6%** dos cachos (mAP50 0,071). Nas fotos do próprio painel, marcava pedaços do cacho ou folhas e perdia o cacho principal.
+
+**O que mudou:**
+
+| | 1.0.0 | 2.0.0 |
+| --- | --- | --- |
+| Pesos iniciais | nenhum (`yolo26n.yaml`) | `yolo26n.pt` (transfer learning) |
+| Dados | WGISD: 205 / 37 / 58 fotos | WGISD + Grapevine Bunch Detection: **746 / 215 / 243** fotos, 5.485 cachos |
+| Épocas | 150 (melhor: 127) | 60 (melhor: 49), 2,7 h em CPU |
+| Limiar de confiança (maior F1 na validação) | 0,29 | 0,20 |
+| Pós-processamento | sem supressão de caixas aninhadas | caixa com 85% ou mais da área dentro de outra mais confiável é descartada (`suppress_nested`) |
+
+O segundo conjunto (`ml/collect_gbd.py` e `ml/merge_datasets.py`) entra só com as **910 fotos originais**: as 9.100 cópias de aumento de dados do arquivo são ignoradas. As divisões oficiais são mantidas, e 6 quase-duplicatas entre divisões foram tiradas do treino e da validação para o teste continuar independente. A licença resultante é a mais restritiva das fontes (CC BY-NC-SA 4.0, do WGISD).
+
+**Resultados com o pipeline de inferência da API** (ONNX Runtime, IoU 0,5; o 1.0.0 medido com o mesmo pós-processamento atual):
+
+| Teste | Métrica | 1.0.0 | **2.0.0** |
+| --- | --- | --- | --- |
+| Oficial do WGISD (58 fotos, 850 cachos) | precisão / recall / F1 | 84,4% / 72,9% / 78,2% | 79,6% / **81,3%** / **80,4%** |
+| | mAP50 / mAP50-95 | 0,825 / 0,478 | **0,839** / **0,511** |
+| Fotos de perto (185 fotos, 221 cachos) | precisão / recall / F1 | 25,3% / 8,6% / 12,8% | **93,1%** / **91,0%** / **92,0%** |
+| | mAP50 / mAP50-95 | 0,073 / 0,040 | **0,951** / **0,733** |
+| Tempo por foto em CPU | mediana | 31 ms | 27 ms |
+
+O novo modelo é melhor nos dois testes, inclusive no WGISD, que continua comparável com a versão anterior e com a literatura. Nas 7 fotos do painel (`src/assets/fotos/`), passou a marcar o cacho inteiro em Cabernet Sauvignon, Chenin Blanc, Moscato Canelli, Syrah e na foto do Vale. Na foto macro de Tempranillo, em que as bagas ocupam o quadro inteiro, e na foto de uvas soltas na mesa de seleção, não marca nada; antes, marcava caixas erradas.
+
+Relatório completo: `ml/reports/oasis-cachos/avaliacao.json` (métricas por fonte em `pipeline_api.teste_por_fonte`). Efeito da supressão de caixas aninhadas no 1.0.0: `ml/reports/oasis-cachos/aninhadas.json`. As seções 5.1 a 5.4 descrevem a versão 1.0.0 e ficam como histórico.
 
 ### 5.1 Versão: YOLO26n (Ultralytics 8.4)
 
@@ -319,7 +349,7 @@ Usuário ou sensor ──foto──▶ Frontend (validação, prévia) ──mul
 2. A API só carrega o par se o SHA-256 do `.onnx` conferir com a ficha e se as classes forem compatíveis com a tarefa.
 3. Modelos genéricos, como os do COCO, são recusados.
 4. Com `OASIS_DETECTOR=auto`, qualquer falha volta para a análise de cor e fica registrada no log. Com `yolo`, a API não inicia.
-5. Cada leitura grava `model_version` ("YOLO cachos · OASIS Cachos 1.0.0 + OASIS análise de cor v1"). Isso permite saber qual modelo produziu cada resultado do histórico.
+5. Cada leitura grava `model_version` ("YOLO cachos · OASIS Cachos 2.0.0 + variedades 1.0.0 + análise de cor v1"). Isso permite saber qual modelo produziu cada resultado do histórico.
 
 ### 7.3 Endpoints
 
@@ -385,7 +415,7 @@ Resposta **real** (201) ao enviar a foto de teste `tests/fixtures/wgisd/SYH_2017
   "clustersDetected": 7,
   "imageUrl": "/api/v1/readings/OA-00001/image",
   "source": "upload",
-  "modelVersion": "YOLO cachos · OASIS Cachos 1.0.0 + OASIS análise de cor v1",
+  "modelVersion": "YOLO cachos · OASIS Cachos 2.0.0 + variedades 1.0.0 + análise de cor v1",
   "processingMs": 141
 }
 ```

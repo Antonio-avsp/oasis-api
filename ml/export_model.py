@@ -31,7 +31,7 @@ from app.services.detector import OnnxYoloDetector  # noqa: E402
 from app.services.model_card import ModelCard, card_path, file_sha256  # noqa: E402
 from ml.evaluation import metrics_for, per_variety, run_split  # noqa: E402
 from ml.metrics import iou_xywh  # noqa: E402
-from ml.sources import WGISD_INSTITUTION, WGISD_LICENSE, WGISD_LICENSE_URL, WGISD_REPO, WGISD_SITE  # noqa: E402
+from ml.sources import GBD_DOI, GBD_INSTITUTION, GBD_LICENSE, WGISD_INSTITUTION, WGISD_LICENSE, WGISD_LICENSE_URL, WGISD_REPO, WGISD_SITE  # noqa: E402
 
 PLOTS = ["confusion_matrix.png", "confusion_matrix_normalized.png", "BoxPR_curve.png", "BoxF1_curve.png", "BoxP_curve.png", "BoxR_curve.png"]
 
@@ -69,6 +69,52 @@ def split_metrics(name: str, items, confidence: float) -> dict:
     m = metrics_for(items, confidence)
     return {"split": name, "images": len(items), "instances": m["instances"], "precision": m["precision"], "recall": m["recall"],
             "f1": m["f1"], "map50": m["map50"], "map50_95": m["map50_95"], "confidence": m["confidence"]}
+
+
+def per_source(items, confidence: float) -> dict[str, dict]:
+    """Métricas do teste separadas por fonte (o teste do WGISD continua comparável com o modelo anterior)."""
+    groups: dict[str, list] = {}
+    for item in items:
+        groups.setdefault("GBD" if item[0].startswith("gbd_") else "WGISD", []).append(item)
+    return {src: {"images": len(g), **metrics_for(g, confidence)} for src, g in sorted(groups.items())}
+
+
+def dataset_info(prep: dict) -> tuple[dict, bool]:
+    """Descrição do dataset para a ficha: só o WGISD (preparo.json de prepare_dataset.py) ou o combinado (merge_datasets.py)."""
+    wgisd_capture = f"{WGISD_SITE['local']}, {WGISD_SITE['municipio']}-{WGISD_SITE['uf']} · 27/04/2017 (Syrah) e 27/04/2018 · Canon EOS REBEL T3i e Motorola Moto Z2 Play"
+    if "combinado" not in prep:
+        split_counts = prep["divisoes"]
+        return {
+            "name": "Embrapa WGISD",
+            "source_url": WGISD_REPO,
+            "version": prep["fonte"]["commit"],
+            "license": WGISD_LICENSE,
+            "license_url": WGISD_LICENSE_URL,
+            "institution": WGISD_INSTITUTION,
+            "description": "Fotografias de campo de cachos de uva para vinho com caixas anotadas manualmente (Wine Grape Instance Segmentation Dataset).",
+            "images": {**{s: v["imagens"] for s, v in split_counts.items()}, "total": sum(v["imagens"] for v in split_counts.values())},
+            "instances": {**{s: v["cachos"] for s, v in split_counts.items()}, "total": sum(v["cachos"] for v in split_counts.values())},
+            "varieties": sorted({v for s in split_counts.values() for v in s["por_variedade"]}),
+            "capture": wgisd_capture,
+        }, False
+    combined = prep["combinado"]
+    wgisd = prep["fontes"]["WGISD"]
+    return {
+        "name": "Embrapa WGISD + Grapevine Bunch Detection",
+        "source_url": WGISD_REPO,
+        "version": f"WGISD {wgisd['commit'][:10]} · GBD doi:{GBD_DOI}",
+        "license": WGISD_LICENSE,
+        "license_url": WGISD_LICENSE_URL,
+        "institution": f"{WGISD_INSTITUTION} e {GBD_INSTITUTION}",
+        "description": (
+            "Fotografias reais de cachos de uva com caixas anotadas manualmente: fileiras inteiras do vinhedo (Embrapa WGISD, "
+            f"{WGISD_LICENSE}) e fotos de celular de perto, com um ou poucos cachos (Grapevine Bunch Detection, Zenodo doi:{GBD_DOI}, {GBD_LICENSE})."
+        ),
+        "images": {**{s: v["imagens"] for s, v in combined.items()}, "total": sum(v["imagens"] for v in combined.values())},
+        "instances": {**{s: v["cachos"] for s, v in combined.items()}, "total": sum(v["cachos"] for v in combined.values())},
+        "varieties": ["Cabernet Franc", "Cabernet Sauvignon", "Chardonnay", "Sauvignon Blanc", "Syrah", "não informadas (GBD)"],
+        "capture": f"WGISD: {wgisd_capture}. GBD: fotos de celular (720 × 540) em 21/07 e 11/08/2022.",
+    }, True
 
 
 def parity(pt_model, onnx_detector, dataset: Path, confidence: float, imgsz: int) -> dict:
@@ -119,6 +165,7 @@ def main() -> None:
     data_yaml = Path(train_args["data"])
     dataset = data_yaml.parent
     prep = json.loads((dataset / "preparo.json").read_text(encoding="utf-8"))
+    dataset_card, combined = dataset_info(prep)
     imgsz = int(train_args.get("imgsz", 640))
     best_pt = run / "weights" / "best.pt"
     reports = ROOT / "ml" / "reports" / args.name
@@ -143,7 +190,6 @@ def main() -> None:
                  "target_rate": calibration["meta_de_disparo"], "report": "ml/reports/calibracao_cor.json"}
 
     classes = [pt_model.names[i] for i in sorted(pt_model.names)]
-    split_counts = prep["divisoes"]
     card = {
         "name": args.model_name,
         "version": args.version,
@@ -153,25 +199,14 @@ def main() -> None:
         "input_size": imgsz,
         "classes": classes,
         "confidence_threshold": 0.25,  # provisório; substituído pelo limiar escolhido na validação
-        "iou_threshold": float(train_args.get("iou", 0.7)),
+        "iou_threshold": float(train_args.get("iou") or 0.7),  # versões novas do Ultralytics gravam iou: null
         "trained_at": datetime.fromtimestamp(best_pt.stat().st_mtime, tz=timezone.utc).isoformat(timespec="seconds"),
         "training": {},
         "metrics": {},
-        "dataset": {
-            "name": "Embrapa WGISD",
-            "source_url": WGISD_REPO,
-            "version": prep["fonte"]["commit"],
-            "license": WGISD_LICENSE,
-            "license_url": WGISD_LICENSE_URL,
-            "institution": WGISD_INSTITUTION,
-            "description": "Fotografias de campo de cachos de uva para vinho com caixas anotadas manualmente (Wine Grape Instance Segmentation Dataset).",
-            "images": {**{s: v["imagens"] for s, v in split_counts.items()}, "total": sum(v["imagens"] for v in split_counts.values())},
-            "instances": {**{s: v["cachos"] for s, v in split_counts.items()}, "total": sum(v["cachos"] for v in split_counts.values())},
-            "varieties": sorted({v for s in split_counts.values() for v in s["por_variedade"]}),
-            "capture": f"{WGISD_SITE['local']}, {WGISD_SITE['municipio']}-{WGISD_SITE['uf']} · 27/04/2017 (Syrah) e 27/04/2018 · Canon EOS REBEL T3i e Motorola Moto Z2 Play",
-        },
+        "dataset": dataset_card,
         "sha256": file_sha256(onnx_path),
-        "license": f"Uso não comercial, com atribuição: pesos derivados do Embrapa WGISD ({WGISD_LICENSE}).",
+        "license": f"Uso não comercial, com atribuição: pesos derivados do Embrapa WGISD ({WGISD_LICENSE})"
+                   + (f" e do Grapevine Bunch Detection ({GBD_LICENSE})." if combined else "."),
         "limitations": [],
         "pretrained": bool(summary.get("pretrained", str(train_args.get("model", "")).endswith(".pt"))),
         "end2end": end2end,
@@ -224,13 +259,20 @@ def main() -> None:
         "dispositivo": str(train_args.get("device")),
         "metricas_ultralytics_teste": ul_metrics,
     }
+    origin = (
+        f"Treinado com {card['dataset']['images']['total']} fotos de duas fontes: Embrapa WGISD (uma propriedade em {WGISD_SITE['municipio']}-{WGISD_SITE['uf']}, "
+        "fileiras inteiras) e Grapevine Bunch Detection (fotos de celular de perto). Nenhuma delas é do Vale do São Francisco."
+        if combined else
+        f"Treinado somente com as {card['dataset']['images']['total']} fotos do Embrapa WGISD: uma única propriedade ({WGISD_SITE['local']}, {WGISD_SITE['municipio']}-{WGISD_SITE['uf']}), duas datas e duas câmeras."
+    )
     card["limitations"] = [
-        f"Treinado somente com as {card['dataset']['images']['total']} fotos do Embrapa WGISD: uma única propriedade ({WGISD_SITE['local']}, {WGISD_SITE['municipio']}-{WGISD_SITE['uf']}), duas datas e duas câmeras.",
+        origin,
         "Localiza cachos de uva. Não identifica a variedade nem diagnostica doenças, qualidade ou maturação — esses itens vêm do cadastro do talhão e da análise de cor, que é uma regra, não um modelo treinado.",
         "Ainda não foi avaliado com fotos do Vale do São Francisco nem das câmeras ESP32-CAM da OASIS; o desempenho pode cair até que imagens locais sejam anotadas e incluídas no treino.",
         "Treinado do zero (sem pesos pré-treinados)." if not card["pretrained"] else "Treinado por transfer learning a partir de pesos pré-treinados do Ultralytics.",
         f"Detecções com confiança abaixo de {threshold:.2f} são descartadas (limiar de maior F1 na validação).".replace(".", ",", 1),
-        f"Uso não comercial: os pesos derivam do WGISD ({WGISD_LICENSE}); citar a Embrapa e os autores do dataset.",
+        f"Uso não comercial: os pesos derivam do WGISD ({WGISD_LICENSE}); citar a Embrapa e os autores do dataset"
+        + (f" e, também, o Grapevine Bunch Detection (doi:{GBD_DOI})." if combined else "."),
     ]
     ModelCard.model_validate(card)  # a ficha publicada precisa ser válida para a API
     card_file.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -241,6 +283,7 @@ def main() -> None:
         "limiar": {"escolhido_na_validacao": threshold, "criterio": "maior F1 (IoU 0,5) na validação"},
         "pipeline_api": {"validacao": metrics["val"], "teste": metrics["test"], "teste_detalhe": test_detail,
                          "teste_por_variedade": per_variety(test_items, dataset, threshold),
+                         "teste_por_fonte": per_source(test_items, threshold),
                          "tempo_inferencia_ms_cpu": {"mediana": round(statistics.median(times), 1), "p95": round(sorted(times)[int(0.95 * (len(times) - 1))], 1)}},
         "ultralytics_teste": ul_metrics,
         "paridade_onnx_pytorch": parity_report,
